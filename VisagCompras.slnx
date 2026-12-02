@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/VisagCompras.Api/VisagCompras.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/VisagCompras.Pruebas/VisagCompras.Pruebas.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,159 @@
+:root {
+  --visag-ink: #1e1e1b;
+  --visag-paper: #f8f7f3;
+  --visag-line: #e5e4de;
+  --visag-muted: #676762;
+  --visag-lime: #d5ed59;
+  --visag-olive: #575f38;
+  --visag-barra: 56px;
+  --scalar-font: 'DM Sans', system-ui, sans-serif;
+  --scalar-font-code: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  --scalar-radius: 10px;
+  --scalar-radius-lg: 14px;
+  --scalar-radius-xl: 18px;
+  --scalar-custom-header-height: var(--visag-barra);
+}
+
+.light-mode {
+  --scalar-background-1: #ffffff;
+  --scalar-background-2: var(--visag-paper);
+  --scalar-background-3: #efeee8;
+  --scalar-background-accent: #f3f9d4;
+  --scalar-color-1: var(--visag-ink);
+  --scalar-color-2: #3f3f3b;
+  --scalar-color-3: var(--visag-muted);
+  --scalar-color-accent: var(--visag-olive);
+  --scalar-border-color: var(--visag-line);
+  --scalar-color-green: #3b6d11;
+  --scalar-color-blue: #2f5f8a;
+  --scalar-color-orange: #9a5a00;
+  --scalar-color-red: #a32d2d;
+  --scalar-color-purple: #5b4aa8;
+  --scalar-button-1: var(--visag-ink);
+  --scalar-button-1-color: #ffffff;
+  --scalar-button-1-hover: #33332f;
+  --scalar-sidebar-background-1: var(--visag-paper);
+  --scalar-sidebar-color-1: var(--visag-ink);
+  --scalar-sidebar-color-2: var(--visag-muted);
+  --scalar-sidebar-border-color: var(--visag-line);
+  --scalar-sidebar-item-hover-background: #efeee8;
+  --scalar-sidebar-item-hover-color: var(--visag-ink);
+  --scalar-sidebar-item-active-background: var(--visag-lime);
+  --scalar-sidebar-color-active: var(--visag-ink);
+  --scalar-sidebar-search-background: #ffffff;
+  --scalar-sidebar-search-border-color: var(--visag-line);
+  --scalar-sidebar-search-color: var(--visag-muted);
+}
+
+.dark-mode {
+  --scalar-background-1: #161614;
+  --scalar-background-2: #1e1e1b;
+  --scalar-background-3: #2a2a26;
+  --scalar-background-accent: #2c3115;
+  --scalar-color-1: #f4f3ee;
+  --scalar-color-2: #c9c8c1;
+  --scalar-color-3: #9a9992;
+  --scalar-color-accent: var(--visag-lime);
+  --scalar-border-color: #31312c;
+  --scalar-color-green: #a8d46a;
+  --scalar-color-blue: #8fbce6;
+  --scalar-color-orange: #f2b45c;
+  --scalar-color-red: #f28b82;
+  --scalar-color-purple: #b7a9f0;
+  --scalar-button-1: var(--visag-lime);
+  --scalar-button-1-color: var(--visag-ink);
+  --scalar-button-1-hover: #c4dc48;
+  --scalar-sidebar-background-1: #1e1e1b;
+  --scalar-sidebar-color-1: #f4f3ee;
+  --scalar-sidebar-color-2: #9a9992;
+  --scalar-sidebar-border-color: #31312c;
+  --scalar-sidebar-item-hover-background: #2a2a26;
+  --scalar-sidebar-item-hover-color: #f4f3ee;
+  --scalar-sidebar-item-active-background: var(--visag-lime);
+  --scalar-sidebar-color-active: var(--visag-ink);
+  --scalar-sidebar-search-background: #161614;
+  --scalar-sidebar-search-border-color: #31312c;
+  --scalar-sidebar-search-color: #9a9992;
+}
+
+.visag-barra {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  height: var(--visag-barra);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 56px 0 20px;
+  background: var(--visag-ink);
+  color: #ffffff;
+  border-bottom: 3px solid var(--visag-lime);
+  font-family: 'DM Sans', system-ui, sans-serif;
+}
+
+.visag-marca {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.visag-marca img {
+  border-radius: 50%;
+}
+
+.visag-marca span {
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: -0.04em;
+}
+
+.visag-marca b {
+  margin-left: 6px;
+  color: var(--visag-lime);
+}
+
+.visag-etiqueta {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--visag-ink);
+  background: var(--visag-lime);
+  padding: 5px 10px;
+  border-radius: 999px;
+}
+
+.scalar-app h1,
+.scalar-app h2,
+.scalar-app .section-header,
+.scalar-app .introduction-section h1 {
+  font-family: 'Space Grotesk', sans-serif;
+  letter-spacing: -0.04em;
+}
+
+.scalar-sidebar-button.bg-sidebar-b-active,
+.scalar-sidebar-button.bg-sidebar-b-active .sidebar-heading-type.sidebar-heading-type-active {
+  color: var(--visag-ink);
+}
+
+.dark-mode .scalar-sidebar-button.text-sidebar-c-active:not(.bg-sidebar-b-active) {
+  color: #f4f3ee;
+}
+
+.scalar-app a:focus-visible,
+.scalar-app button:focus-visible,
+.visag-marca:focus-visible {
+  outline: 2px solid var(--visag-lime);
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .visag-etiqueta {
+    display: none;
+  }
+}
