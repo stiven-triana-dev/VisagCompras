@@ -70,6 +70,29 @@ public class CatalogoVisagShop(ComprasContexto db)
         return (lineas, errores);
     }
 
+    public async Task<List<(LineaEntrada Base, long? Precio)>> MuestraAsync(int cantidad)
+    {
+        await using var comando = await ComandoAsync("""
+            SELECT p.id, t.id, p.price
+              FROM public.products p
+              LEFT JOIN LATERAL (
+                SELECT ps.size_id AS id FROM public.product_sizes ps
+                 WHERE ps.product_id = p.id ORDER BY ps.position LIMIT 1
+              ) t ON TRUE
+             ORDER BY md5(p.id)
+             LIMIT $1
+            """);
+        comando.Parameters.Add(new NpgsqlParameter { Value = cantidad });
+        var muestra = new List<(LineaEntrada, long?)>();
+        await using var lector = await comando.ExecuteReaderAsync();
+        while (await lector.ReadAsync())
+        {
+            var linea = new LineaEntrada(lector.GetString(0), lector.IsDBNull(1) ? null : lector.GetInt32(1), 1, 1);
+            muestra.Add((linea, lector.IsDBNull(2) ? null : lector.GetInt32(2)));
+        }
+        return muestra;
+    }
+
     public async Task<bool> ExisteAsync(string productoId)
     {
         await using var comando = await ComandoAsync("SELECT 1 FROM public.products WHERE id = $1");

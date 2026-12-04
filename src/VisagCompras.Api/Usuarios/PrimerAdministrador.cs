@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using VisagCompras.Api.Datos;
+using VisagCompras.Api.Demostracion;
 
 namespace VisagCompras.Api.Usuarios;
 
@@ -14,7 +15,8 @@ public static class PrimerAdministrador
         var clave = configuracion["ADMIN_CLAVE"];
         if (string.IsNullOrWhiteSpace(correo) || string.IsNullOrWhiteSpace(clave))
             return false;
-        if (await db.Usuarios.AnyAsync())
+        var cuentasDemo = ModoDemo.Cuentas.Select(c => c.Correo).ToArray();
+        if (await db.Usuarios.AnyAsync(u => !cuentasDemo.Contains(u.Correo)))
             return false;
         if (clave.Length < LargoMinimoDeClave)
             throw new InvalidOperationException($"ADMIN_CLAVE debe tener al menos {LargoMinimoDeClave} caracteres.");

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using VisagCompras.Api.Datos;
+using VisagCompras.Api.Demostracion;
 
 namespace VisagCompras.Api.Usuarios;
 
@@ -12,7 +13,7 @@ namespace VisagCompras.Api.Usuarios;
 [Produces("application/json")]
 [Tags("Usuarios")]
 [Authorize(Roles = Roles.Administrador)]
-public class UsuariosController(ComprasContexto db, IPasswordHasher<Usuario> claves, TimeProvider reloj) : ControllerBase
+public class UsuariosController(ComprasContexto db, IPasswordHasher<Usuario> claves, ModoDemo demo, TimeProvider reloj) : ControllerBase
 {
     [HttpGet]
     [EndpointSummary("Listar usuarios")]
@@ -77,6 +78,8 @@ public class UsuariosController(ComprasContexto db, IPasswordHasher<Usuario> cla
     {
         if (id == User.IdUsuario())
             return Problem(statusCode: StatusCodes.Status409Conflict, title: "No puedes desactivar tu propia cuenta", detail: "Pídele a otro administrador que lo haga.");
+        if (demo.Activo && await db.Usuarios.AnyAsync(u => u.Id == id && demo.Protegidas.Contains(u.Correo)))
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: "Cuenta protegida", detail: "En la demostración no se pueden desactivar las cuentas de prueba ni la del dueño.");
         return await CambiarActivoAsync(id, false);
     }
 

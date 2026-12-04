@@ -52,6 +52,24 @@ Al **recibir** una orden, cada línea entra al inventario de VisagStock como un 
 
 Todos los errores llegan en español con el formato estándar `ProblemDetails`.
 
+### La demostración
+
+Quería que cualquiera pudiera probar la API y ver la diferencia entre los roles, así que con `DEMO_ACTIVO=true` la API se vuelve una demostración con tres niveles:
+
+| Puede… | Sin cuenta | Comprador de prueba | Administrador de prueba |
+| --- | --- | --- | --- |
+| Ver la documentación y el estado | ✓ | ✓ | ✓ |
+| Ver proveedores, órdenes y el reporte de costos | `401` | ✓ | ✓ |
+| Crear, editar y enviar órdenes | `401` | ✓ | ✓ |
+| Recibir y cancelar órdenes | `401` | `403` | ✓ |
+| Manejar proveedores y usuarios | `401` | `403` | ✓ |
+
+Las cuentas son `admin@demo.test` y `comprador@demo.test`, las dos con la clave `Demo-VisagCompras-2026`. Como una cuenta de administrador pública puede hacer de todo, le puse tres cuidados:
+
+- **El inventario real no se toca.** Al recibir una orden, esta queda recibida y cuenta en el reporte de costos, pero no suma al inventario de VisagStock, y la respuesta lo avisa. El catálogo y los precios sí se leen de VisagShop de verdad.
+- **Las cuentas importantes están protegidas.** Nadie puede desactivar las cuentas de prueba ni la mía.
+- **Los datos vuelven a empezar.** Cada vez que la API arranca, borra lo que dejaron los visitantes y carga tres proveedores y cuatro órdenes de ejemplo (una en cada estado) con productos reales del catálogo.
+
 ## Rutas
 
 | Método | Ruta | Qué hace |
@@ -122,6 +140,7 @@ Ninguna clave está escrita en el código; todo se configura con variables de en
 - `ADMIN_CORREO`, `ADMIN_CLAVE` y `ADMIN_NOMBRE`: el primer administrador. Solo se usan si no hay usuarios, y la clave debe tener al menos 10 caracteres.
 - `MIGRAR_AL_INICIAR`: aplicar las migraciones al arrancar.
 - `PORT`: el puerto en el que escucha; Render lo pone solo.
+- `DEMO_ACTIVO`: convertir la API en la demostración de arriba. Ojo: al arrancar borra los proveedores y las órdenes.
 - `DETRAS_DE_PROXY`: ponerla en `true` cuando la API está detrás del proxy de Render, para que el límite de intentos use la IP real de cada persona y no la del proxy.
 
 ### Con Docker
@@ -133,9 +152,13 @@ docker run -p 8080:8080 -e DATABASE_URL=... -e JWT_CLAVE=... -e ADMIN_CORREO=...
 
 No tengo Docker en mi equipo, así que la imagen la construye y la prueba GitHub Actions en cada push.
 
+### En Render
+
+`render.yaml` le dice a Render cómo armar el servicio: con Docker, en el plan gratis y revisando `/api/estado`. Render inventa la `JWT_CLAVE` por su cuenta, y la dirección de la base y la cuenta del administrador las escribo yo en Render, nunca en el repositorio.
+
 ### Un usuario de base de datos con lo justo
 
-`scripts/permisos.sql` crea el usuario `visagcompras_app`, dueño solo del esquema `compras`. En el resto de la base solo puede leer el catálogo, sumar existencias y agregar movimientos: no puede cambiar precios, borrar movimientos ni leer los usuarios de la tienda. La clave no está en el archivo; se pasa al correrlo:
+`scripts/permisos.sql` crea el usuario `visagcompras_app`, dueño solo del esquema `compras`. En el resto de la base solo puede leer el catálogo, sumar existencias y agregar movimientos: no puede cambiar precios, borrar movimientos ni leer los usuarios de la tienda. Lo puede correr el dueño de la base aunque no sea superusuario, como pasa en Neon. La clave no está en el archivo; se pasa al correrlo:
 
 ```bash
 psql -d mi_base -v clave='...' -v base=mi_base -f scripts/permisos.sql
@@ -143,7 +166,7 @@ psql -d mi_base -v clave='...' -v base=mi_base -f scripts/permisos.sql
 
 ## Pruebas
 
-Tiene **111 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto es lo que revisan:
+Tiene **119 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto es lo que revisan:
 
 - El dígito de verificación del NIT, con NIT reales (DIAN, Bancolombia) y con NIT mal escritos.
 - Que la URL de Neon se convierta bien en la cadena de conexión de Npgsql.
@@ -161,6 +184,7 @@ Tiene **111 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto e
 - Que ninguna ruta quede abierta: una prueba lee el documento OpenAPI y llama cada ruta sin token. Todas deben responder `401`, menos el estado y el inicio de sesión.
 - Los usuarios: crear, correo repetido aunque cambien las mayúsculas, validaciones, la clave guardada cifrada, no poder desactivarse a sí mismo, reactivar y el primer administrador.
 - Que en producción la API no arranque sin clave para los tokens ni con una corta.
+- La demostración: las cuentas de prueba y los datos de ejemplo con el catálogo, que al arrancar se borre lo de los visitantes y quede mi cuenta (y que se cree aunque la configure después), que recibir no toque el inventario y lo avise (y que fuera de la demostración sí lo toque), las cuentas protegidas, los tres niveles de acceso y que la documentación diga con qué cuentas entrar.
 - La documentación: marca los campos obligatorios y sus límites, las rutas salen en orden, los ejemplos de proveedor y de orden se pueden enviar tal cual, y cada ruta protegida documenta el `401` (y el `403` si es solo del administrador).
 
 Para saber si las pruebas de seguridad de verdad sirven, quité a propósito la regla que exige sesión y el permiso de «recibir»: fallaron justo las tres pruebas que tenían que fallar.
@@ -234,6 +258,10 @@ Las tablas de VisagStock las creo en las pruebas con **una copia exacta de su mi
 **Un nombre como `"  a  "` pasaba la regla de 2 caracteres y se guardaba como `"a"`.** Lo encontré revisando todo el proyecto; venía desde el principio. La regla medía el texto antes de quitarle los espacios, y los espacios se quitaban después, al guardar. Agregué una validación en `ProveedorEntrada` y `UsuarioEntrada` que mide el nombre ya sin espacios, con una prueba para cada uno.
 
 **Al compilar en modo Release salía el aviso `NU1510` sobre `Microsoft.Extensions.Identity.Core`.** En .NET 10 ese paquete ya viene dentro de ASP.NET Core, así que instalarlo aparte sobraba. Lo quité: la compilación quedó sin avisos y las pruebas siguen pasando.
+
+**Al probar `permisos.sql` con un dueño de la base que no es superusuario, como el de Neon, fallaba con `must be able to SET ROLE`.** En mi equipo lo corría como superusuario y nunca lo vi. Desde PostgreSQL 16, para pasarle un esquema o una tabla a otro usuario hay que poder actuar como él. Agregué `GRANT visagcompras_app TO CURRENT_USER;` justo después de crearlo y lo comprobé con y sin esa línea.
+
+**Si la demostración arrancaba una vez sin `ADMIN_CORREO`, mi cuenta ya no se creaba nunca.** El primer administrador solo se creaba si no había ningún usuario, y las cuentas de prueba ya contaban. Lo encontré al revisar todo antes de publicar. Ahora no cuentan, y la limpieza de la demostración corre antes de crear mi cuenta. Escribí primero la prueba que lo mostraba.
 
 ## Lo que falta
 

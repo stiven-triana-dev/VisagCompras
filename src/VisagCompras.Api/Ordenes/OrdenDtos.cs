@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace VisagCompras.Api.Ordenes;
 
@@ -41,7 +42,8 @@ public record OrdenRespuesta(
     string CreadaPor,
     string? EnviadaPor,
     string? RecibidaPor,
-    string? CanceladaPor)
+    string? CanceladaPor,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Aviso = null)
 {
     public static OrdenRespuesta Desde(Orden o) => new(
         o.Id, o.Numero, o.ProveedorId, o.Proveedor.Nombre, o.Estado, o.Notas, o.Unidades, o.Total,

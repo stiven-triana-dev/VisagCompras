@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: visagcompras
+    runtime: docker
+    plan: free
+    region: ohio
+    healthCheckPath: /api/estado
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_CORREO
+        sync: false
+      - key: ADMIN_CLAVE
+        sync: false
+      - key: ADMIN_NOMBRE
+        sync: false
+      - key: JWT_CLAVE
+        generateValue: true
+      - key: MIGRAR_AL_INICIAR
+        value: "true"
+      - key: DETRAS_DE_PROXY
+        value: "true"
+      - key: DEMO_ACTIVO
+        value: "true"

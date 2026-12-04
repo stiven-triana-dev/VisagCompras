@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using Scalar.AspNetCore;
 using VisagCompras.Api.Datos;
+using VisagCompras.Api.Demostracion;
 using VisagCompras.Api.Documentacion;
 using VisagCompras.Api.Ordenes;
 using VisagCompras.Api.Usuarios;
@@ -102,6 +103,8 @@ builder.Services.Configure<ForwardedHeadersOptions>(opciones =>
     opciones.KnownIPNetworks.Clear();
     opciones.KnownProxies.Clear();
 });
+var demo = ModoDemo.Desde(builder.Configuration);
+builder.Services.AddSingleton(demo);
 builder.Services.AddScoped<CatalogoVisagShop>();
 builder.Services.AddScoped<InventarioVisagStock>();
 builder.Services.AddDbContext<ComprasContexto>(opciones =>
@@ -138,7 +141,13 @@ builder.Services.AddSwaggerGen(opciones =>
     {
         Title = "VisagCompras API",
         Version = "v1",
-        Description = """
+        Description = (demo.Activo
+            ? $"""
+                > **Demostración.** Entra en `POST /api/sesion` como **administrador** (`{ModoDemo.Administrador.Correo}`) o como **comprador** (`{ModoDemo.Comprador.Correo}`), las dos con la clave `{ModoDemo.Clave}`, y compara lo que puede hacer cada una. Recibir una orden no suma al inventario real de VisagStock y los datos vuelven a empezar cada vez que la API arranca.
+
+
+                """
+            : "") + """
             Registra **a quién le compra mercancía VisagShop** y cuánto cuesta, para completar el inventario de [VisagStock](https://visagstock.onrender.com).
 
             - Para usar la API, **inicia sesión** en `POST /api/sesion` y pega el token en el botón de autenticación. El **administrador** puede todo; el **comprador** crea, edita y envía órdenes, pero no recibe mercancía, no cancela ni cambia proveedores.
@@ -160,8 +169,11 @@ using (var alcance = app.Services.CreateScope())
     var db = alcance.ServiceProvider.GetRequiredService<ComprasContexto>();
     if (app.Configuration.GetValue<bool>("MIGRAR_AL_INICIAR"))
         await db.Database.MigrateAsync();
-    await PrimerAdministrador.CrearSiFaltaAsync(db, alcance.ServiceProvider.GetRequiredService<IPasswordHasher<Usuario>>(),
-        app.Configuration, TimeProvider.System.GetUtcNow().UtcDateTime);
+    var claves = alcance.ServiceProvider.GetRequiredService<IPasswordHasher<Usuario>>();
+    var ahora = TimeProvider.System.GetUtcNow().UtcDateTime;
+    if (demo.Activo)
+        await DatosDeEjemplo.RestablecerAsync(db, alcance.ServiceProvider.GetRequiredService<CatalogoVisagShop>(), claves, demo, ahora);
+    await PrimerAdministrador.CrearSiFaltaAsync(db, claves, app.Configuration, ahora);
 }
 
 if (app.Configuration.GetValue<bool>("DETRAS_DE_PROXY"))

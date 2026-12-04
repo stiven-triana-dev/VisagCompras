@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using VisagCompras.Api.Datos;
+using VisagCompras.Api.Demostracion;
 using VisagCompras.Api.Usuarios;
 
 namespace VisagCompras.Api.Ordenes;
@@ -10,7 +11,7 @@ namespace VisagCompras.Api.Ordenes;
 [Route("api/ordenes")]
 [Produces("application/json")]
 [Tags("Órdenes de compra")]
-public class OrdenesController(ComprasContexto db, CatalogoVisagShop catalogo, InventarioVisagStock inventario, TimeProvider reloj) : ControllerBase
+public class OrdenesController(ComprasContexto db, CatalogoVisagShop catalogo, InventarioVisagStock inventario, ModoDemo demo, TimeProvider reloj) : ControllerBase
 {
     [HttpGet]
     [EndpointSummary("Listar órdenes de compra")]
@@ -91,8 +92,9 @@ public class OrdenesController(ComprasContexto db, CatalogoVisagShop catalogo, I
     [ProducesResponseType<OrdenRespuesta>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public Task<ActionResult<OrdenRespuesta>> Recibir(int id) =>
-        CambiarAsync(id, async orden =>
+    public async Task<ActionResult<OrdenRespuesta>> Recibir(int id)
+    {
+        var resultado = await CambiarAsync(id, async orden =>
         {
             orden.Recibir(User.CorreoUsuario(), Ahora());
             var motivo = $"{orden.Numero} · {orden.Proveedor.Nombre}";
@@ -100,10 +102,12 @@ public class OrdenesController(ComprasContexto db, CatalogoVisagShop catalogo, I
             {
                 if (!await catalogo.ExisteAsync(linea.ProductoId))
                     throw new ReglaDeNegocioException($"El producto {linea.ProductoId} ({linea.ProductoNombre}) ya no está en VisagShop. Cancela esta orden y crea una nueva sin ese producto.");
-                await inventario.SumarAsync(linea, motivo, User.CorreoUsuario());
+                if (!demo.Activo) await inventario.SumarAsync(linea, motivo, User.CorreoUsuario());
             }
             return null;
         });
+        return demo.Activo && resultado.Value is { } recibida ? recibida with { Aviso = ModoDemo.AvisoRecepcion } : resultado;
+    }
 
     [HttpPost("{id:int}/cancelar")]
     [Authorize(Roles = Roles.Administrador)]

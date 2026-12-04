@@ -1,4 +1,5 @@
 CREATE ROLE visagcompras_app LOGIN PASSWORD :'clave';
+GRANT visagcompras_app TO CURRENT_USER;
 
 GRANT CONNECT ON DATABASE :"base" TO visagcompras_app;
 
