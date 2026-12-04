@@ -118,14 +118,29 @@
 }
 
 .visag-etiqueta {
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--visag-ink);
+  color: #f3f1e8;
+  border: 1px solid #454740;
+  padding: 7px 12px;
+}
+
+.visag-etiqueta::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
   background: var(--visag-lime);
-  padding: 5px 10px;
-  border-radius: 999px;
+  box-shadow: 0 0 0 3px rgba(213, 237, 89, 0.18);
+}
+
+.visag-etiqueta b {
+  color: var(--visag-lime);
 }
 
 .scalar-app h1,

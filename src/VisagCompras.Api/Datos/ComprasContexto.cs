@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using VisagCompras.Api.Ordenes;
 using VisagCompras.Api.Proveedores;
 
 namespace VisagCompras.Api.Datos;
@@ -8,6 +9,7 @@ public class ComprasContexto(DbContextOptions<ComprasContexto> opciones) : DbCon
     public const string Esquema = "compras";
 
     public DbSet<Proveedor> Proveedores => Set<Proveedor>();
+    public DbSet<Orden> Ordenes => Set<Orden>();
 
     protected override void OnModelCreating(ModelBuilder modelo)
     {
@@ -19,6 +21,37 @@ public class ComprasContexto(DbContextOptions<ComprasContexto> opciones) : DbCon
             p.Property(x => x.Telefono).HasMaxLength(20);
             p.Property(x => x.Correo).HasMaxLength(120);
             p.HasIndex(x => x.Nit).IsUnique();
+        });
+
+        modelo.Entity<Orden>(o =>
+        {
+            o.ToTable("ordenes", t => t.HasCheckConstraint("ck_ordenes_estado", "estado IN ('borrador', 'enviada', 'recibida', 'cancelada')"));
+            o.Property(x => x.Estado)
+                .HasMaxLength(10)
+                .HasConversion(estado => estado.ToString().ToLowerInvariant(), texto => Enum.Parse<EstadoOrden>(texto, true));
+            o.Property(x => x.Notas).HasMaxLength(500);
+            o.HasOne(x => x.Proveedor).WithMany().HasForeignKey(x => x.ProveedorId).OnDelete(DeleteBehavior.Restrict);
+            o.HasMany(x => x.Lineas).WithOne().HasForeignKey(l => l.OrdenId).OnDelete(DeleteBehavior.Cascade);
+            o.Navigation(x => x.Lineas).UsePropertyAccessMode(PropertyAccessMode.Field);
+            o.HasIndex(x => x.Estado);
+            o.Ignore(x => x.Numero);
+            o.Ignore(x => x.Unidades);
+            o.Ignore(x => x.Total);
+        });
+
+        modelo.Entity<LineaOrden>(l =>
+        {
+            l.ToTable("lineas_orden", t =>
+            {
+                t.HasCheckConstraint("ck_lineas_orden_cantidad", "cantidad BETWEEN 1 AND 10000");
+                t.HasCheckConstraint("ck_lineas_orden_costo", "costo_unitario > 0");
+            });
+            l.Property(x => x.ProductoId).HasMaxLength(10);
+            l.Property(x => x.ProductoNombre).HasMaxLength(120);
+            l.Property(x => x.TallaNombre).HasMaxLength(25);
+            l.HasIndex(x => new { x.OrdenId, x.ProductoId, x.TallaId }).IsUnique().AreNullsDistinct(false);
+            l.HasIndex(x => x.ProductoId);
+            l.Ignore(x => x.Subtotal);
         });
     }
 }

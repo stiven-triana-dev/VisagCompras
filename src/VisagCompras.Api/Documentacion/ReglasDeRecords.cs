@@ -39,6 +39,13 @@ public class ReglasDeRecords : ISchemaFilter
                     case EmailAddressAttribute:
                         campo.Format = "email";
                         break;
+                    case RangeAttribute rango:
+                        campo.Minimum = Convert.ToString(rango.Minimum, System.Globalization.CultureInfo.InvariantCulture);
+                        campo.Maximum = Convert.ToString(rango.Maximum, System.Globalization.CultureInfo.InvariantCulture);
+                        break;
+                    case MaxLengthAttribute maximo:
+                        campo.MaxItems = maximo.Length;
+                        break;
                 }
             }
         }

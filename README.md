@@ -7,7 +7,7 @@ API en **C# con ASP.NET Core (.NET 10)** para registrar a quién le compra merca
 | Etapa | Qué incluye | Estado |
 | --- | --- | --- |
 | 1 | Proveedores: crear, listar, buscar, editar, desactivar y reactivar | ✅ Hecha |
-| 2 | Órdenes de compra (Borrador → Enviada → Recibida) y su ingreso al inventario | Pendiente |
+| 2 | Órdenes de compra (Borrador → Enviada → Recibida o Cancelada), ingreso al inventario de VisagStock y reporte de costos | ✅ Hecha |
 | 3 | Inicio de sesión con JWT, GitHub Actions y Docker | Pendiente |
 | 4 | Publicación en Render | Pendiente |
 
@@ -15,9 +15,24 @@ API en **C# con ASP.NET Core (.NET 10)** para registrar a quién le compra merca
 
 - El **NIT** se escribe como `900123456-8` (con o sin puntos) y se valida el **dígito de verificación de la DIAN**. Se guarda siempre igual, así `800.197.268-4` y `800197268-4` cuentan como el mismo.
 - No puede haber **dos proveedores con el mismo NIT**: la API responde `409`. La base de datos también lo impide con un índice único, por si dos personas lo guardan al mismo tiempo.
-- Un proveedor **no se borra, se desactiva**, porque más adelante tendrá órdenes de compra que no deben quedar huérfanas. Se puede reactivar.
+- Un proveedor **no se borra, se desactiva**, porque tiene órdenes de compra que no deben quedar huérfanas. Se puede reactivar.
 - Nombre obligatorio (2 a 120 caracteres); teléfono y correo opcionales, pero si vienen deben ser válidos.
 - Los errores responden en español con el formato estándar `ProblemDetails`.
+
+## Reglas de las órdenes de compra
+
+- Una orden pasa por **borrador → enviada → recibida**, o se **cancela** antes de recibirla. Solo un borrador se puede editar y solo una orden enviada se puede recibir.
+- Cada línea lleva producto, talla, cantidad (1 a 10.000) y costo unitario. El producto y la talla se buscan en el catálogo real de VisagShop: si no existen o la talla no es de ese producto, la API responde `400` diciendo en qué línea está el error. Los productos sin tallas quedan con la talla «Única».
+- La orden guarda una **copia del nombre** del producto y de la talla. Si mañana cambian el nombre en la tienda, la orden sigue mostrando lo que se compró.
+- No se puede crear ni mover una orden a un proveedor desactivado (`409`), pero un proveedor desactivado conserva sus órdenes.
+- **Al recibirla**, cada línea entra al inventario de VisagStock como un ingreso (`existencias` y `movimientos`), con el motivo `OC-0001 · Nombre del proveedor`. Todo pasa en **una sola transacción**: si una línea falla, no entra ninguna.
+- La orden se **bloquea** (`SELECT ... FOR UPDATE`) mientras cambia de estado. Si llegan dos «recibir» a la vez, solo uno suma al inventario y el otro recibe `409`.
+- Una orden recibida no se puede cancelar, porque ya sumó al inventario.
+- Las reglas de los estados viven en la clase `Orden` y no en el controlador, así se prueban sin base de datos.
+
+## Reporte de costos
+
+`GET /api/reportes/costos` muestra, por producto, las unidades recibidas, el **último costo**, el **costo promedio ponderado** (por unidades), el precio de venta en VisagShop y el **margen** en pesos y en porcentaje. Solo cuenta órdenes recibidas, y si el producto no tiene precio en la tienda no inventa un margen: lo deja vacío.
 
 ## Rutas
 
@@ -29,9 +44,17 @@ API en **C# con ASP.NET Core (.NET 10)** para registrar a quién le compra merca
 | PUT | `/api/proveedores/{id}` | Editar |
 | DELETE | `/api/proveedores/{id}` | Desactivar |
 | POST | `/api/proveedores/{id}/reactivar` | Reactivar |
+| GET | `/api/ordenes?estado=&proveedorId=` | Lista las órdenes, la más nueva primero |
+| GET | `/api/ordenes/{id}` | Ver una orden con sus líneas y totales |
+| POST | `/api/ordenes` | Crear una orden en borrador |
+| PUT | `/api/ordenes/{id}` | Editar un borrador |
+| POST | `/api/ordenes/{id}/enviar` | Enviarla al proveedor |
+| POST | `/api/ordenes/{id}/recibir` | Recibir la mercancía y sumarla al inventario |
+| POST | `/api/ordenes/{id}/cancelar` | Cancelarla |
+| GET | `/api/reportes/costos?productoId=` | Costo y margen por producto |
 | GET | `/api/estado` | Saber si la API está en pie |
 
-La documentación interactiva está en `/docs`, con los colores de VisagShop en modo claro y oscuro. Desde ahí se puede probar cada ruta y copiar el ejemplo en C#.
+La documentación interactiva está en `/docs`, con los colores de VisagShop en modo claro y oscuro. Las rutas salen en el orden en que se usan (primero el proveedor, luego la orden de principio a fin y al final el reporte). Desde ahí se puede probar cada ruta y copiar el ejemplo en C#.
 
 ## Tecnologías y por qué
 
@@ -41,6 +64,7 @@ La documentación interactiva está en `/docs`, con los colores de VisagShop en 
 | Controladores (`[ApiController]`) | Las rutas | Es la forma más usada en las empresas y valida la entrada sola. |
 | Entity Framework Core + Npgsql | Hablar con PostgreSQL | Las tablas salen de las clases y los cambios quedan en migraciones versionadas. |
 | PostgreSQL (esquema `compras`) | Los datos | Es la misma base de VisagShop y VisagStock; el esquema propio evita tocar sus tablas. |
+| Npgsql directo (sin EF) | Sumar al inventario de VisagStock | Esas tablas son de otro proyecto; no quiero que mis migraciones las manejen. Uso la misma conexión de EF, así queda dentro de la misma transacción. |
 | EFCore.NamingConventions | Nombres en `snake_case` | Para que las tablas se lean igual que las de mis otros proyectos (`compras.proveedores`, `creado_en`). |
 | Swashbuckle | Generar el documento OpenAPI | Lee los controladores y los `[EndpointSummary]` y arma el contrato de la API. |
 | Scalar | La página de documentación | Se ve más clara que la de Swagger, trae ejemplos en C# y se le pueden poner los colores de mi marca con CSS. |
@@ -59,16 +83,34 @@ dotnet test
 
 En desarrollo la API aplica las migraciones sola al iniciar (`MIGRAR_AL_INICIAR`). Las pruebas usan otra base, que borran y vuelven a crear; se puede cambiar con la variable `CONEXION_PRUEBAS`.
 
+Las órdenes leen el catálogo de VisagShop (`public.products`, `sizes`, `product_sizes`) y escriben en el inventario de VisagStock (`inventario.existencias`, `inventario.movimientos`), así que en la misma base tienen que estar las tablas de los dos proyectos. Para probar con datos reales cargo la estructura y los datos de VisagShop y la migración `001_inventario.sql` de VisagStock.
+
+### Usuario con permisos mínimos
+
+`scripts/permisos.sql` crea el usuario `visagcompras_app`, dueño solo del esquema `compras`. En el resto de la base solo puede leer el catálogo, sumar existencias y agregar movimientos; no puede cambiar precios, borrar movimientos ni leer los usuarios de la tienda. La clave se pasa al correrlo, no está en el archivo:
+
+```bash
+psql -d mi_base -v clave='...' -v base=mi_base -f scripts/permisos.sql
+```
+
 ## Pruebas
 
-38 pruebas con xUnit:
+78 pruebas con xUnit:
 
 - **Dígito de verificación del NIT** con NIT reales (DIAN, Bancolombia) y NIT mal escritos.
 - **Conversión de la URL de Neon** a la cadena de conexión de Npgsql.
 - **La API de punta a punta**: crear, NIT repetido, datos inválidos, 404, editar, quitarle el NIT a otro proveedor, desactivar y reactivar, búsqueda y orden.
 - **Diez solicitudes a la vez con el mismo NIT**: solo una se guarda y las demás reciben `409`, ninguna `500`.
 - **Errores en español** también cuando el JSON llega mal escrito, la ruta no existe o el método no se acepta.
-- **La documentación**: marca los campos obligatorios y sus límites, y su ejemplo se puede enviar tal cual y crea el proveedor.
+- **La clase `Orden`**: qué cambios de estado se permiten y cuáles no, sin base de datos.
+- **Las órdenes de punta a punta**: totales, copia del nombre, validación de cada línea, líneas repetidas, proveedor desactivado, editar, enviar, recibir, cancelar y filtros.
+- **El ingreso al inventario**: al recibir, las existencias y el kárdex de VisagStock quedan con el motivo y el stock resultante correctos.
+- **Cinco «recibir» a la vez sobre la misma orden**: solo uno suma al inventario. Quité el bloqueo a propósito para ver la prueba fallar y la volví a poner.
+- **Todo o nada**: si un producto ya no existe en la tienda, la orden no se recibe y no entra ninguna línea.
+- **El reporte de costos**: costo promedio, último costo, margen, que solo cuente lo recibido y que no invente margen sin precio.
+- **La documentación**: marca los campos obligatorios y sus límites, las rutas salen en orden y los ejemplos de proveedor y de orden se pueden enviar tal cual.
+
+Las pruebas crean las tablas de VisagStock con **una copia exacta de su migración real** (`Esquemas/visagstock_001_inventario.sql`), no con tablas inventadas, para que un cambio de columnas allá se note acá.
 
 ## Lo que aprendí
 
@@ -78,6 +120,11 @@ En desarrollo la API aplica las migraciones sola al iniciar (`MIGRAR_AL_INICIAR`
 4. **Probar contra la base real.** Una base simulada en memoria no habría detectado el `ILIKE` de PostgreSQL ni el índice único.
 5. **Separar el contrato de la página que lo muestra.** Swashbuckle arma el documento OpenAPI y Scalar solo lo dibuja; por eso pude cambiar la página sin tocar ni una ruta.
 6. **Trabajar en Linux desde Windows.** Con WSL 2 corro la API y PostgreSQL en Ubuntu, que es donde corren los servidores de verdad.
+7. **Una transacción y un bloqueo para lo que no se puede repetir.** Recibir una orden toca varias tablas; si se hace a medias o dos veces, el inventario queda mal. Con la transacción y el `FOR UPDATE` sobre la orden, lo comprobé con cinco peticiones a la vez.
+8. **Guardar una copia de lo que puede cambiar.** El nombre del producto se copia en la línea porque una orden es un documento del pasado.
+9. **Poner las reglas en el dominio.** La clase `Orden` decide qué cambios se permiten; el controlador solo carga, llama y guarda.
+10. **Probar con los datos reales, no solo con los de prueba.** Al correr la API contra el catálogo real de 108 productos encontré que mi ejemplo estaba mal (ver problemas).
+11. **Dar solo los permisos necesarios.** El usuario de la API no puede tocar lo que no le corresponde, y lo comprobé intentándolo.
 
 ## Problemas que tuve y cómo los resolví
 
@@ -95,3 +142,5 @@ En desarrollo la API aplica las migraciones sola al iniciar (`MIGRAR_AL_INICIAR`
 | La X para cerrar la ventana de pruebas de Scalar quedaba encima de la etiqueta «API · .NET 10». | Scalar pone esa X en la esquina, justo donde estaba mi barra. | Dejar espacio a la derecha de la barra en `tema.css`. |
 | En modo oscuro desaparecía el título «Proveedores» del menú y la etiqueta POST del elemento activo casi no se veía. | Scalar usa el mismo color para el grupo abierto y para el elemento activo; yo lo había puesto oscuro para que se leyera sobre el verde lima. | Darle en `tema.css` un color claro al grupo abierto en modo oscuro y uno oscuro a la etiqueta del elemento activo. Lo revisé en los dos modos. |
 | Al arrancar con una base vacía, el registro mostraba `fail: Failed executing DbCommand` sobre `__historial_migraciones`. | Entity Framework busca primero esa tabla para saber qué migraciones faltan, y en una base nueva todavía no existe. | No es un error: justo después crea la tabla y aplica la migración. Lo comprobé borrando la base y revisando que quedaran las tablas y el índice único del NIT. |
+| El ejemplo de la documentación pedía la gorra `p001` sin talla, y en la base real respondía `400`. | En el catálogo real esa gorra tiene la talla «Ajustable»; mis datos de prueba la tenían sin talla. | Corregir el ejemplo y los datos de prueba con la talla real, y agregar un producto sin tallas para probar la talla «Única». |
+| En la documentación las rutas salían por método (todos los GET, luego los POST) y no en el orden en que se usan. | Scalar y Swashbuckle ordenan por su cuenta. | Una lista con el orden del flujo en `OrderActionsBy`, quitar el orden por método de Scalar y una prueba que revisa ese orden. |

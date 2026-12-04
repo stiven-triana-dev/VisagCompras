@@ -2,10 +2,25 @@ using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 using VisagCompras.Api.Datos;
 using VisagCompras.Api.Documentacion;
+using VisagCompras.Api.Ordenes;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers();
+builder.Services.AddControllers(opciones =>
+{
+    var mensajes = opciones.ModelBindingMessageProvider;
+    mensajes.SetAttemptedValueIsInvalidAccessor((valor, _) => $"El valor '{valor}' no es válido.");
+    mensajes.SetValueMustNotBeNullAccessor(_ => "Este dato es obligatorio.");
+    mensajes.SetMissingBindRequiredValueAccessor(_ => "Este dato es obligatorio.");
+    mensajes.SetValueIsInvalidAccessor(valor => $"El valor '{valor}' no es válido.");
+    mensajes.SetValueMustBeANumberAccessor(_ => "Debe ser un número.");
+    mensajes.SetNonPropertyAttemptedValueIsInvalidAccessor(valor => $"El valor '{valor}' no es válido.");
+    mensajes.SetUnknownValueIsInvalidAccessor(_ => "El valor no es válido.");
+    mensajes.SetNonPropertyUnknownValueIsInvalidAccessor(() => "El valor no es válido.");
+    mensajes.SetNonPropertyValueMustBeANumberAccessor(() => "Debe ser un número.");
+    mensajes.SetMissingRequestBodyRequiredValueAccessor(() => "Falta el cuerpo de la petición.");
+    mensajes.SetMissingKeyOrValueAccessor(() => "Falta un dato.");
+});
 builder.Services.AddProblemDetails(opciones =>
     opciones.CustomizeProblemDetails = contexto =>
     {
@@ -22,6 +37,8 @@ builder.Services.AddProblemDetails(opciones =>
         validacion.Errors["cuerpo"] = ["El cuerpo de la petición no es un JSON válido o tiene un dato con el tipo equivocado."];
     });
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<CatalogoVisagShop>();
+builder.Services.AddScoped<InventarioVisagStock>();
 builder.Services.AddDbContext<ComprasContexto>(opciones =>
     opciones
         .UseNpgsql(Conexion.Resolver(builder.Configuration), npgsql => npgsql.MigrationsHistoryTable("__historial_migraciones", ComprasContexto.Esquema))
@@ -32,6 +49,17 @@ builder.Services.AddSwaggerGen(opciones =>
     opciones.SupportNonNullableReferenceTypes();
     opciones.SchemaFilter<ReglasDeRecords>();
     opciones.SchemaFilter<EjemploProveedor>();
+    opciones.SchemaFilter<EjemploOrden>();
+    string[] flujo =
+    [
+        "GET api/estado",
+        "GET api/proveedores", "GET api/proveedores/{id}", "POST api/proveedores", "PUT api/proveedores/{id}",
+        "DELETE api/proveedores/{id}", "POST api/proveedores/{id}/reactivar",
+        "GET api/ordenes", "GET api/ordenes/{id}", "POST api/ordenes", "PUT api/ordenes/{id}",
+        "POST api/ordenes/{id}/enviar", "POST api/ordenes/{id}/recibir", "POST api/ordenes/{id}/cancelar",
+        "GET api/reportes/costos",
+    ];
+    opciones.OrderActionsBy(ruta => $"{Array.IndexOf(flujo, $"{ruta.HttpMethod} {ruta.RelativePath}"):D2}");
     opciones.SwaggerDoc("v1", new()
     {
         Title = "VisagCompras API",
@@ -41,6 +69,8 @@ builder.Services.AddSwaggerGen(opciones =>
 
             - El **NIT** se valida con el dígito de verificación de la DIAN (`800197268-4`).
             - Los proveedores **no se borran, se desactivan**, para no perder el historial de compras.
+            - Una **orden de compra** pasa por borrador → enviada → recibida (o cancelada). Al recibirla, cada línea entra al inventario de VisagStock como un ingreso, todo en una sola transacción.
+            - El **reporte de costos** compara lo que pagas con el precio de venta en VisagShop y calcula el margen.
             - Los errores llegan en español con el formato estándar `ProblemDetails`.
 
             Hecho por Stiven Triana · [Código en GitHub](https://github.com/stiven-triana-dev/VisagCompras)
@@ -74,11 +104,10 @@ app.MapScalarApiReference("/docs", opciones => opciones
     .AddHeaderContent("""
         <header class="visag-barra">
           <a class="visag-marca" href="/docs"><img src="/docs-visag/logo.png" alt="" width="34" height="34"><span>VISAG<b>COMPRAS</b></span></a>
-          <span class="visag-etiqueta">API · .NET 10</span>
+          <span class="visag-etiqueta">API <b>.NET 10</b></span>
         </header>
         """)
     .WithDefaultHttpClient(ScalarTarget.CSharp, ScalarClient.HttpClient)
-    .SortOperationsByMethod()
     .HideDeveloperTools()
     .ExpandAllTags());
 

@@ -1,0 +1,46 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace VisagCompras.Api.Ordenes;
+
+public record LineaEntrada(
+    [Required(ErrorMessage = "El código del producto es obligatorio.")]
+    [RegularExpression(@"^p\d{3,}$", ErrorMessage = "El código del producto se escribe como p010.")]
+    string ProductoId,
+    int? TallaId,
+    [Range(1, 10_000, ErrorMessage = "La cantidad debe estar entre 1 y 10.000.")]
+    int Cantidad,
+    [Range(1L, 100_000_000L, ErrorMessage = "El costo unitario debe estar entre 1 y 100.000.000 pesos.")]
+    long CostoUnitario);
+
+public record OrdenEntrada(
+    [Range(1, int.MaxValue, ErrorMessage = "Elige un proveedor.")]
+    int ProveedorId,
+    [StringLength(500, ErrorMessage = "Las notas no pueden pasar de 500 caracteres.")]
+    string? Notas,
+    [Required(ErrorMessage = "Envía la lista de productos, aunque esté vacía.")]
+    [MaxLength(100, ErrorMessage = "Una orden puede tener máximo 100 líneas.")]
+    List<LineaEntrada> Lineas);
+
+public record LineaRespuesta(string ProductoId, string ProductoNombre, int? TallaId, string TallaNombre, int Cantidad, long CostoUnitario, long Subtotal);
+
+public record OrdenRespuesta(
+    int Id,
+    string Numero,
+    int ProveedorId,
+    string ProveedorNombre,
+    EstadoOrden Estado,
+    string? Notas,
+    int Unidades,
+    long Total,
+    List<LineaRespuesta> Lineas,
+    DateTime CreadaEn,
+    DateTime ActualizadaEn,
+    DateTime? EnviadaEn,
+    DateTime? RecibidaEn,
+    DateTime? CanceladaEn)
+{
+    public static OrdenRespuesta Desde(Orden o) => new(
+        o.Id, o.Numero, o.ProveedorId, o.Proveedor.Nombre, o.Estado, o.Notas, o.Unidades, o.Total,
+        [.. o.Lineas.OrderBy(l => l.Id).Select(l => new LineaRespuesta(l.ProductoId, l.ProductoNombre, l.TallaId, l.TallaNombre, l.Cantidad, l.CostoUnitario, l.Subtotal))],
+        o.CreadaEn, o.ActualizadaEn, o.EnviadaEn, o.RecibidaEn, o.CanceladaEn);
+}

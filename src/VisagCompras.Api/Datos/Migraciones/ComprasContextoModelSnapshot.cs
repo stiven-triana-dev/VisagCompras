@@ -23,6 +23,128 @@ namespace VisagCompras.Api.Datos.Migraciones
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("VisagCompras.Api.Ordenes.LineaOrden", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Cantidad")
+                        .HasColumnType("integer")
+                        .HasColumnName("cantidad");
+
+                    b.Property<long>("CostoUnitario")
+                        .HasColumnType("bigint")
+                        .HasColumnName("costo_unitario");
+
+                    b.Property<int>("OrdenId")
+                        .HasColumnType("integer")
+                        .HasColumnName("orden_id");
+
+                    b.Property<string>("ProductoId")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("producto_id");
+
+                    b.Property<string>("ProductoNombre")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("producto_nombre");
+
+                    b.Property<int?>("TallaId")
+                        .HasColumnType("integer")
+                        .HasColumnName("talla_id");
+
+                    b.Property<string>("TallaNombre")
+                        .IsRequired()
+                        .HasMaxLength(25)
+                        .HasColumnType("character varying(25)")
+                        .HasColumnName("talla_nombre");
+
+                    b.HasKey("Id")
+                        .HasName("pk_lineas_orden");
+
+                    b.HasIndex("ProductoId")
+                        .HasDatabaseName("ix_lineas_orden_producto_id");
+
+                    b.HasIndex("OrdenId", "ProductoId", "TallaId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_lineas_orden_orden_id_producto_id_talla_id");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("OrdenId", "ProductoId", "TallaId"), false);
+
+                    b.ToTable("lineas_orden", "compras", t =>
+                        {
+                            t.HasCheckConstraint("ck_lineas_orden_cantidad", "cantidad BETWEEN 1 AND 10000");
+
+                            t.HasCheckConstraint("ck_lineas_orden_costo", "costo_unitario > 0");
+                        });
+                });
+
+            modelBuilder.Entity("VisagCompras.Api.Ordenes.Orden", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("ActualizadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizada_en");
+
+                    b.Property<DateTime?>("CanceladaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelada_en");
+
+                    b.Property<DateTime>("CreadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creada_en");
+
+                    b.Property<DateTime?>("EnviadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enviada_en");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("estado");
+
+                    b.Property<string>("Notas")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notas");
+
+                    b.Property<int>("ProveedorId")
+                        .HasColumnType("integer")
+                        .HasColumnName("proveedor_id");
+
+                    b.Property<DateTime?>("RecibidaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recibida_en");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ordenes");
+
+                    b.HasIndex("Estado")
+                        .HasDatabaseName("ix_ordenes_estado");
+
+                    b.HasIndex("ProveedorId")
+                        .HasDatabaseName("ix_ordenes_proveedor_id");
+
+                    b.ToTable("ordenes", "compras", t =>
+                        {
+                            t.HasCheckConstraint("ck_ordenes_estado", "estado IN ('borrador', 'enviada', 'recibida', 'cancelada')");
+                        });
+                });
+
             modelBuilder.Entity("VisagCompras.Api.Proveedores.Proveedor", b =>
                 {
                     b.Property<int>("Id")
@@ -74,6 +196,33 @@ namespace VisagCompras.Api.Datos.Migraciones
                         .HasDatabaseName("ix_proveedores_nit");
 
                     b.ToTable("proveedores", "compras");
+                });
+
+            modelBuilder.Entity("VisagCompras.Api.Ordenes.LineaOrden", b =>
+                {
+                    b.HasOne("VisagCompras.Api.Ordenes.Orden", null)
+                        .WithMany("Lineas")
+                        .HasForeignKey("OrdenId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lineas_orden_ordenes_orden_id");
+                });
+
+            modelBuilder.Entity("VisagCompras.Api.Ordenes.Orden", b =>
+                {
+                    b.HasOne("VisagCompras.Api.Proveedores.Proveedor", "Proveedor")
+                        .WithMany()
+                        .HasForeignKey("ProveedorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ordenes_proveedores_proveedor_id");
+
+                    b.Navigation("Proveedor");
+                });
+
+            modelBuilder.Entity("VisagCompras.Api.Ordenes.Orden", b =>
+                {
+                    b.Navigation("Lineas");
                 });
 #pragma warning restore 612, 618
         }
