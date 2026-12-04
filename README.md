@@ -1,5 +1,7 @@
 # VisagCompras
 
+[![Pruebas](https://github.com/stiven-triana-dev/VisagCompras/actions/workflows/pruebas.yml/badge.svg)](https://github.com/stiven-triana-dev/VisagCompras/actions/workflows/pruebas.yml)
+
 API en **C# con ASP.NET Core (.NET 10)** para registrar a quién le compra mercancía mi tienda VisagShop y cuánto le cuesta. Completa a [VisagStock](https://github.com/stiven-triana-dev/VisagStock): hoy el inventario sabe cuántas unidades entran, pero no de qué proveedor ni a qué costo.
 
 ## Estado
@@ -8,8 +10,30 @@ API en **C# con ASP.NET Core (.NET 10)** para registrar a quién le compra merca
 | --- | --- | --- |
 | 1 | Proveedores: crear, listar, buscar, editar, desactivar y reactivar | ✅ Hecha |
 | 2 | Órdenes de compra (Borrador → Enviada → Recibida o Cancelada), ingreso al inventario de VisagStock y reporte de costos | ✅ Hecha |
-| 3 | Inicio de sesión con JWT, GitHub Actions y Docker | Pendiente |
+| 3 | Inicio de sesión con JWT y roles, registro de quién hizo cada cambio, GitHub Actions y Docker | ✅ Hecha |
 | 4 | Publicación en Render | Pendiente |
+
+## Sesión y roles
+
+- Todas las rutas piden sesión, menos `GET /api/estado` y `POST /api/sesion`. Todo queda cerrado por defecto y solo se abre lo público, así una ruta nueva nunca queda abierta por olvido.
+- `POST /api/sesion` recibe correo y clave y devuelve un **token JWT** que dura 8 horas. Se envía en cada petición con el encabezado `Authorization: Bearer <token>`.
+- Hay dos roles:
+
+| Puede… | Administrador | Comprador |
+| --- | --- | --- |
+| Ver proveedores, órdenes y el reporte de costos | ✓ | ✓ |
+| Crear, editar y enviar órdenes | ✓ | ✓ |
+| Recibir y cancelar órdenes (tocan el inventario) | ✓ | |
+| Crear, editar, desactivar y reactivar proveedores | ✓ | |
+| Crear, desactivar y reactivar usuarios | ✓ | |
+
+- Las claves se guardan cifradas con el `PasswordHasher` de ASP.NET Core (PBKDF2); nunca en texto plano.
+- Si el correo no existe o la clave está mal, la respuesta es la misma, para no revelar qué correos están registrados.
+- Máximo **5 intentos de inicio de sesión por minuto** desde la misma conexión (cuentan los buenos y los malos); el sexto recibe `429` con `Retry-After`.
+- Un usuario desactivado no puede entrar, y su token deja de servir en ese momento, aunque no haya vencido.
+- Sin token la API responde `401`; si el rol no alcanza, `403`. Los dos en español, y si el token venció lo dice.
+- Cada orden guarda **quién la creó, la envió, la recibió o la canceló**, y el kárdex de VisagStock registra el correo de quien recibió la mercancía.
+- El **primer administrador** se crea al arrancar con las variables `ADMIN_CORREO` y `ADMIN_CLAVE`, solo si todavía no hay usuarios. Los demás los crea un administrador desde la API.
 
 ## Reglas de los proveedores
 
@@ -38,6 +62,8 @@ API en **C# con ASP.NET Core (.NET 10)** para registrar a quién le compra merca
 
 | Método | Ruta | Qué hace |
 | --- | --- | --- |
+| POST | `/api/sesion` | Iniciar sesión y recibir el token |
+| GET | `/api/sesion/yo` | Ver quién inició sesión |
 | GET | `/api/proveedores?buscar=&incluirInactivos=false` | Lista y busca por nombre o NIT |
 | GET | `/api/proveedores/{id}` | Ver un proveedor |
 | POST | `/api/proveedores` | Crear |
@@ -52,9 +78,14 @@ API en **C# con ASP.NET Core (.NET 10)** para registrar a quién le compra merca
 | POST | `/api/ordenes/{id}/recibir` | Recibir la mercancía y sumarla al inventario |
 | POST | `/api/ordenes/{id}/cancelar` | Cancelarla |
 | GET | `/api/reportes/costos?productoId=` | Costo y margen por producto |
+| GET | `/api/usuarios` | Listar usuarios (administrador) |
+| GET | `/api/usuarios/{id}` | Ver un usuario (administrador) |
+| POST | `/api/usuarios` | Crear un usuario (administrador) |
+| DELETE | `/api/usuarios/{id}` | Desactivar un usuario (administrador) |
+| POST | `/api/usuarios/{id}/reactivar` | Reactivar un usuario (administrador) |
 | GET | `/api/estado` | Saber si la API está en pie |
 
-La documentación interactiva está en `/docs`, con los colores de VisagShop en modo claro y oscuro. Las rutas salen en el orden en que se usan (primero el proveedor, luego la orden de principio a fin y al final el reporte). Desde ahí se puede probar cada ruta y copiar el ejemplo en C#.
+La documentación interactiva está en `/docs`, con los colores de VisagShop en modo claro y oscuro. Las rutas salen en el orden en que se usan (primero el proveedor, luego la orden de principio a fin y al final el reporte). Desde ahí se puede probar cada ruta y copiar el ejemplo en C#. Para las rutas protegidas, primero se inicia sesión y se pega el token en el recuadro de autenticación; cada ruta dice si es solo para el administrador.
 
 ## Tecnologías y por qué
 
@@ -69,6 +100,11 @@ La documentación interactiva está en `/docs`, con los colores de VisagShop en 
 | Swashbuckle | Generar el documento OpenAPI | Lee los controladores y los `[EndpointSummary]` y arma el contrato de la API. |
 | Scalar | La página de documentación | Se ve más clara que la de Swagger, trae ejemplos en C# y se le pueden poner los colores de mi marca con CSS. |
 | WSL 2 con Ubuntu | Correr la API y las pruebas en mi equipo | Windows bloqueaba la API con el Control inteligente de aplicaciones (Smart App Control); en Linux corre igual que en el servidor. |
+| JWT Bearer (`Microsoft.AspNetCore.Authentication.JwtBearer`) | La sesión | Es lo normal para una API sin página propia: el token viaja en el encabezado y la API no guarda sesiones. VisagStock usa una cookie porque tiene su propia página web. |
+| `PasswordHasher` de ASP.NET Core Identity | Cifrar las claves | Usa PBKDF2 con sal y miles de vueltas, y avisa cuando una clave guardada con un método viejo se debe volver a cifrar. Ya viene dentro de ASP.NET Core, así que no instalé nada ni usé el resto de Identity. |
+| Limitador de peticiones de ASP.NET Core | Frenar a quien prueba claves | Viene incluido en .NET y deja limitar solo la ruta de inicio de sesión. |
+| Docker | Empaquetar la API | Render la puede correr tal cual. La imagen se arma en dos pasos (compilar con el SDK y correr con la imagen liviana de ASP.NET) y la API corre con un usuario sin privilegios, no como `root`. |
+| GitHub Actions | Pruebas automáticas | Es gratis para repositorios públicos. En cada push levanta PostgreSQL, corre todas las pruebas, construye la imagen de Docker y comprueba que el contenedor arranca, crea el primer administrador y exige sesión. |
 | xUnit + WebApplicationFactory | Pruebas | Levantan la API de verdad en memoria y la prueban contra un PostgreSQL real, no contra uno simulado. |
 
 ## Correr en local
@@ -85,6 +121,26 @@ En desarrollo la API aplica las migraciones sola al iniciar (`MIGRAR_AL_INICIAR`
 
 Las órdenes leen el catálogo de VisagShop (`public.products`, `sizes`, `product_sizes`) y escriben en el inventario de VisagStock (`inventario.existencias`, `inventario.movimientos`), así que en la misma base tienen que estar las tablas de los dos proyectos. Para probar con datos reales cargo la estructura y los datos de VisagShop y la migración `001_inventario.sql` de VisagStock.
 
+Variables de entorno (ninguna clave está escrita en el código):
+
+| Variable | Para qué |
+| --- | --- |
+| `DATABASE_URL` | La base en producción (`postgresql://usuario:clave@host/base`). |
+| `JWT_CLAVE` | La clave con la que se firman los tokens, de al menos 32 caracteres. En producción la API no arranca sin ella; en desarrollo, si falta, inventa una cada vez que arranca. |
+| `ADMIN_CORREO`, `ADMIN_CLAVE`, `ADMIN_NOMBRE` | El primer administrador. Solo se usan si no hay usuarios. La clave debe tener al menos 10 caracteres. |
+| `MIGRAR_AL_INICIAR` | Aplicar las migraciones al arrancar. |
+| `PORT` | El puerto en el que escucha (Render lo pone solo). |
+| `DETRAS_DE_PROXY` | Ponerla en `true` cuando la API está detrás del proxy de Render, para que el límite de intentos use la IP real de cada persona y no la del proxy. |
+
+### Con Docker
+
+```bash
+docker build -t visagcompras .
+docker run -p 8080:8080 -e DATABASE_URL=... -e JWT_CLAVE=... -e ADMIN_CORREO=... -e ADMIN_CLAVE=... -e MIGRAR_AL_INICIAR=true visagcompras
+```
+
+No tengo Docker en mi equipo, así que la imagen la construye y la prueba GitHub Actions en cada push.
+
 ### Usuario con permisos mínimos
 
 `scripts/permisos.sql` crea el usuario `visagcompras_app`, dueño solo del esquema `compras`. En el resto de la base solo puede leer el catálogo, sumar existencias y agregar movimientos; no puede cambiar precios, borrar movimientos ni leer los usuarios de la tienda. La clave se pasa al correrlo, no está en el archivo:
@@ -95,7 +151,7 @@ psql -d mi_base -v clave='...' -v base=mi_base -f scripts/permisos.sql
 
 ## Pruebas
 
-78 pruebas con xUnit:
+111 pruebas con xUnit, que también corren en GitHub Actions en cada push:
 
 - **Dígito de verificación del NIT** con NIT reales (DIAN, Bancolombia) y NIT mal escritos.
 - **Conversión de la URL de Neon** a la cadena de conexión de Npgsql.
@@ -108,7 +164,14 @@ psql -d mi_base -v clave='...' -v base=mi_base -f scripts/permisos.sql
 - **Cinco «recibir» a la vez sobre la misma orden**: solo uno suma al inventario. Quité el bloqueo a propósito para ver la prueba fallar y la volví a poner.
 - **Todo o nada**: si un producto ya no existe en la tienda, la orden no se recibe y no entra ninguna línea.
 - **El reporte de costos**: costo promedio, último costo, margen, que solo cuente lo recibido y que no invente margen sin precio.
-- **La documentación**: marca los campos obligatorios y sus límites, las rutas salen en orden y los ejemplos de proveedor y de orden se pueden enviar tal cual.
+- **La sesión**: entrar, ver quién soy, clave mala y correo inexistente con la misma respuesta, token falso, token vencido, usuario desactivado y el `429` al sexto intento (y que otra conexión sí puede entrar).
+- **Los roles**: el comprador crea y envía, pero recibe `403` en las nueve rutas del administrador sin que cambie nada; quién hizo cada paso queda en la orden y en el kárdex.
+- **Ninguna ruta queda abierta**: una prueba lee el documento OpenAPI y llama cada ruta sin token; todas deben responder `401`, menos el estado y el inicio de sesión.
+- **Los usuarios**: crear, correo repetido aunque cambien las mayúsculas, validaciones, la clave guardada cifrada, no desactivarse a sí mismo, reactivar y el primer administrador.
+- **La clave de los tokens**: en producción no arranca sin ella ni con una corta.
+- **La documentación**: marca los campos obligatorios y sus límites, las rutas salen en orden, los ejemplos de proveedor y de orden se pueden enviar tal cual, y cada ruta protegida documenta el `401` (y el `403` si es solo del administrador).
+
+Para comprobar que las pruebas de seguridad sirven, quité a propósito la regla que exige sesión y el permiso de «recibir», y fallaron justo las tres pruebas que debían fallar.
 
 Las pruebas crean las tablas de VisagStock con **una copia exacta de su migración real** (`Esquemas/visagstock_001_inventario.sql`), no con tablas inventadas, para que un cambio de columnas allá se note acá.
 
@@ -125,6 +188,10 @@ Las pruebas crean las tablas de VisagStock con **una copia exacta de su migraci�
 9. **Poner las reglas en el dominio.** La clase `Orden` decide qué cambios se permiten; el controlador solo carga, llama y guarda.
 10. **Probar con los datos reales, no solo con los de prueba.** Al correr la API contra el catálogo real de 108 productos encontré que mi ejemplo estaba mal (ver problemas).
 11. **Dar solo los permisos necesarios.** El usuario de la API no puede tocar lo que no le corresponde, y lo comprobé intentándolo.
+12. **Cerrar todo y abrir solo lo público.** Con la política por defecto de ASP.NET Core, una ruta nueva nace protegida. Una prueba recorre el documento OpenAPI para que eso no dependa de mi memoria.
+13. **No darle pistas a quien prueba claves.** El mismo mensaje para correo inexistente y clave mala, el mismo trabajo de cifrado en los dos casos, y un límite de intentos por conexión.
+14. **Que una prueba pase no basta.** Rompí a propósito las reglas de seguridad para ver fallar las pruebas. Y la prueba manual me enseñó que, después de hacer eso, hay que compilar desde cero (ver problemas).
+15. **Empaquetar para el servidor desde el principio.** Con Docker y GitHub Actions, lo que corre en las pruebas es lo mismo que va a correr en Render.
 
 ## Problemas que tuve y cómo los resolví
 
@@ -144,3 +211,14 @@ Las pruebas crean las tablas de VisagStock con **una copia exacta de su migraci�
 | Al arrancar con una base vacía, el registro mostraba `fail: Failed executing DbCommand` sobre `__historial_migraciones`. | Entity Framework busca primero esa tabla para saber qué migraciones faltan, y en una base nueva todavía no existe. | No es un error: justo después crea la tabla y aplica la migración. Lo comprobé borrando la base y revisando que quedaran las tablas y el índice único del NIT. |
 | El ejemplo de la documentación pedía la gorra `p001` sin talla, y en la base real respondía `400`. | En el catálogo real esa gorra tiene la talla «Ajustable»; mis datos de prueba la tenían sin talla. | Corregir el ejemplo y los datos de prueba con la talla real, y agregar un producto sin tallas para probar la talla «Única». |
 | En la documentación las rutas salían por método (todos los GET, luego los POST) y no en el orden en que se usan. | Scalar y Swashbuckle ordenan por su cuenta. | Una lista con el orden del flujo en `OrderActionsBy`, quitar el orden por método de Scalar y una prueba que revisa ese orden. |
+| En la prueba manual, sin token la API respondía `200` y el comprador pudo recibir una orden, aunque todas las pruebas pasaban. | Para comprobar las pruebas había quitado la seguridad en la copia de Ubuntu y compilado. Al devolver los archivos buenos, quedaron con una fecha más vieja que esa compilación, y `dotnet run` creyó que no había nada que recompilar. | Borrar la copia de Ubuntu y compilar desde cero en cada corrida. Rehíce la base de prueba, repetí todo y ya respondía `401` y `403`. |
+| La documentación no mostraba que una ruta podía responder `401` o `403`. | Esas respuestas las da ASP.NET Core antes de llegar al controlador, así que no salen de los `[ProducesResponseType]`. | El filtro `SeguridadPorRuta` las agrega a cada ruta protegida, junto con «Solo para el rol administrador», y una prueba lo revisa. |
+| Al revisar todo antes de subir la etapa 3, vi que un nombre como `"  a  "` pasaba la regla de 2 caracteres y se guardaba como `"a"`. Venía desde la etapa 1. | La regla mide el texto antes de quitarle los espacios, y los espacios se quitan después, al guardar. | Una validación en `ProveedorEntrada` y `UsuarioEntrada` que mide el nombre ya sin espacios, con una prueba para cada uno. |
+| Al compilar en modo Release salía el aviso `NU1510` sobre `Microsoft.Extensions.Identity.Core`. | En .NET 10 ese paquete ya viene dentro de ASP.NET Core, así que instalarlo aparte sobraba. | Quitarlo del proyecto. La compilación quedó sin avisos y las pruebas siguen pasando. |
+
+## Lo que falta
+
+- Etapa 4: publicarla en Render con la base en Neon y el usuario de `permisos.sql`.
+- Cambiar la propia clave y recuperarla por correo.
+- Tokens de renovación, para no tener que volver a entrar cada 8 horas.
+- Recibir una orden en partes.

@@ -37,10 +37,15 @@ public record OrdenRespuesta(
     DateTime ActualizadaEn,
     DateTime? EnviadaEn,
     DateTime? RecibidaEn,
-    DateTime? CanceladaEn)
+    DateTime? CanceladaEn,
+    string CreadaPor,
+    string? EnviadaPor,
+    string? RecibidaPor,
+    string? CanceladaPor)
 {
     public static OrdenRespuesta Desde(Orden o) => new(
         o.Id, o.Numero, o.ProveedorId, o.Proveedor.Nombre, o.Estado, o.Notas, o.Unidades, o.Total,
         [.. o.Lineas.OrderBy(l => l.Id).Select(l => new LineaRespuesta(l.ProductoId, l.ProductoNombre, l.TallaId, l.TallaNombre, l.Cantidad, l.CostoUnitario, l.Subtotal))],
-        o.CreadaEn, o.ActualizadaEn, o.EnviadaEn, o.RecibidaEn, o.CanceladaEn);
+        o.CreadaEn, o.ActualizadaEn, o.EnviadaEn, o.RecibidaEn, o.CanceladaEn,
+        o.CreadaPor, o.EnviadaPor, o.RecibidaPor, o.CanceladaPor);
 }

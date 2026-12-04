@@ -8,7 +8,7 @@ namespace VisagCompras.Pruebas;
 [Collection("api")]
 public class CostosApiPruebas(FabricaApi fabrica) : IAsyncLifetime
 {
-    private readonly HttpClient cliente = fabrica.CreateClient();
+    private readonly HttpClient cliente = fabrica.ClienteAdmin();
 
     public Task InitializeAsync() => fabrica.VaciarAsync();
     public Task DisposeAsync() => Task.CompletedTask;

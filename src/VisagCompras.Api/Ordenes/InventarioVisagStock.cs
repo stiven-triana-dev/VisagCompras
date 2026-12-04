@@ -7,10 +7,9 @@ namespace VisagCompras.Api.Ordenes;
 
 public class InventarioVisagStock(ComprasContexto db)
 {
-    public const string Usuario = "visagcompras";
     private const int MinimoInicial = 2;
 
-    public async Task SumarAsync(LineaOrden linea, string motivo)
+    public async Task SumarAsync(LineaOrden linea, string motivo, string usuario)
     {
         await db.Database.OpenConnectionAsync();
         var conexion = (NpgsqlConnection)db.Database.GetDbConnection();
@@ -53,7 +52,7 @@ public class InventarioVisagStock(ComprasContexto db)
         registrar.Parameters.Add(new NpgsqlParameter { Value = linea.Cantidad });
         registrar.Parameters.Add(new NpgsqlParameter { Value = resultante });
         registrar.Parameters.Add(new NpgsqlParameter { Value = motivo });
-        registrar.Parameters.Add(new NpgsqlParameter { Value = Usuario });
+        registrar.Parameters.Add(new NpgsqlParameter { Value = usuario });
         await registrar.ExecuteNonQueryAsync();
     }
 

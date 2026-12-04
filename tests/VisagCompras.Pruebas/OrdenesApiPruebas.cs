@@ -9,7 +9,7 @@ namespace VisagCompras.Pruebas;
 [Collection("api")]
 public class OrdenesApiPruebas(FabricaApi fabrica) : IAsyncLifetime
 {
-    private readonly HttpClient cliente = fabrica.CreateClient();
+    private readonly HttpClient cliente = fabrica.ClienteAdmin();
 
     public Task InitializeAsync() => fabrica.VaciarAsync();
     public Task DisposeAsync() => Task.CompletedTask;
@@ -151,12 +151,13 @@ public class OrdenesApiPruebas(FabricaApi fabrica) : IAsyncLifetime
         var recibida = (await respuesta.Content.ReadFromJsonAsync<OrdenRespuesta>())!;
         Assert.Equal(EstadoOrden.Recibida, recibida.Estado);
         Assert.NotNull(recibida.RecibidaEn);
+        Assert.Equal(FabricaApi.Admin.Correo, recibida.RecibidaPor);
         Assert.Equal(new StockPrueba(13, 1), await fabrica.StockAsync("p010", 2));
         Assert.Equal(new StockPrueba(24, 1), await fabrica.StockAsync("p050", null));
         Assert.Equal(
             [
-                new MovimientoPrueba("p010", 2, "ingreso", 10, 13, "OC-0001 · Textiles Andinos", "visagcompras"),
-                new MovimientoPrueba("p050", null, "ingreso", 24, 24, "OC-0001 · Textiles Andinos", "visagcompras"),
+                new MovimientoPrueba("p010", 2, "ingreso", 10, 13, "OC-0001 · Textiles Andinos", FabricaApi.Admin.Correo),
+                new MovimientoPrueba("p050", null, "ingreso", 24, 24, "OC-0001 · Textiles Andinos", FabricaApi.Admin.Correo),
             ],
             await fabrica.MovimientosAsync());
     }
@@ -279,9 +280,9 @@ public class OrdenesApiPruebas(FabricaApi fabrica) : IAsyncLifetime
         var documento = await cliente.GetFromJsonAsync<JsonElement>("/swagger/v1/swagger.json");
 
         Assert.Equal(
-            ["/api/estado", "/api/proveedores", "/api/proveedores/{id}", "/api/proveedores/{id}/reactivar",
+            ["/api/estado", "/api/sesion", "/api/sesion/yo", "/api/proveedores", "/api/proveedores/{id}", "/api/proveedores/{id}/reactivar",
              "/api/ordenes", "/api/ordenes/{id}", "/api/ordenes/{id}/enviar", "/api/ordenes/{id}/recibir", "/api/ordenes/{id}/cancelar",
-             "/api/reportes/costos"],
+             "/api/reportes/costos", "/api/usuarios", "/api/usuarios/{id}", "/api/usuarios/{id}/reactivar"],
             documento.GetProperty("paths").EnumerateObject().Select(p => p.Name));
     }
 

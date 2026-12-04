@@ -1,7 +1,9 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using VisagCompras.Api.Datos;
+using VisagCompras.Api.Usuarios;
 
 namespace VisagCompras.Api.Proveedores;
 
@@ -38,6 +40,7 @@ public class ProveedoresController(ComprasContexto db, TimeProvider reloj) : Con
     }
 
     [HttpPost]
+    [Authorize(Roles = Roles.Administrador)]
     [EndpointSummary("Crear un proveedor")]
     [EndpointDescription("El NIT se acepta con o sin puntos (`800.197.268-4`) y se guarda normalizado. Si el dígito de verificación no coincide responde 400; si el NIT ya existe, 409.")]
     [ProducesResponseType<ProveedorRespuesta>(StatusCodes.Status201Created)]
@@ -64,6 +67,7 @@ public class ProveedoresController(ComprasContexto db, TimeProvider reloj) : Con
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Roles = Roles.Administrador)]
     [EndpointSummary("Editar un proveedor")]
     [EndpointDescription("Reemplaza nombre, NIT, teléfono y correo. No deja tomar el NIT de otro proveedor (409).")]
     [ProducesResponseType<ProveedorRespuesta>(StatusCodes.Status200OK)]
@@ -87,6 +91,7 @@ public class ProveedoresController(ComprasContexto db, TimeProvider reloj) : Con
     }
 
     [HttpDelete("{id:int}")]
+    [Authorize(Roles = Roles.Administrador)]
     [EndpointSummary("Desactivar un proveedor")]
     [EndpointDescription("No lo borra: lo oculta de la lista para no perder sus compras. Se puede reactivar.")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -94,6 +99,7 @@ public class ProveedoresController(ComprasContexto db, TimeProvider reloj) : Con
     public Task<IActionResult> Desactivar(int id) => CambiarEstado(id, false);
 
     [HttpPost("{id:int}/reactivar")]
+    [Authorize(Roles = Roles.Administrador)]
     [EndpointSummary("Reactivar un proveedor")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

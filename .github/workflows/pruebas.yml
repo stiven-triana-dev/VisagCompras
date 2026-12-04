@@ -1,0 +1,93 @@
+name: Pruebas
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: visag
+          POSTGRES_PASSWORD: visag_ci
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U visag"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CONEXION_PRUEBAS: Host=localhost;Port=5432;Database=visagcompras_test;Username=visag;Password=visag_ci
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet restore
+      - run: dotnet build --no-restore -c Release
+      - run: dotnet test --no-build -c Release
+
+  docker:
+    needs: pruebas
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: visag
+          POSTGRES_PASSWORD: visag_ci
+          POSTGRES_DB: visagcompras
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U visag"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t visagcompras .
+      - name: Crear claves de un solo uso
+        run: |
+          admin=$(openssl rand -hex 16)
+          jwt=$(openssl rand -hex 32)
+          echo "::add-mask::$admin"
+          echo "::add-mask::$jwt"
+          echo "ADMIN_CLAVE_CI=$admin" >> "$GITHUB_ENV"
+          echo "JWT_CLAVE_CI=$jwt" >> "$GITHUB_ENV"
+      - name: Arrancar el contenedor con una base nueva
+        run: |
+          docker run -d --name api --network host \
+            -e PORT=8080 \
+            -e DATABASE_URL=postgresql://visag:visag_ci@localhost:5432/visagcompras \
+            -e MIGRAR_AL_INICIAR=true \
+            -e JWT_CLAVE="$JWT_CLAVE_CI" \
+            -e ADMIN_CORREO=admin@visag.ci \
+            -e ADMIN_CLAVE="$ADMIN_CLAVE_CI" \
+            visagcompras
+      - name: Revisar que la API responde dentro del contenedor
+        run: |
+          for intento in $(seq 1 30); do
+            curl -fs http://localhost:8080/api/estado && break
+            sleep 1
+          done
+          curl -fs http://localhost:8080/api/estado
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/proveedores)" = "401"
+          token=$(curl -fs -X POST http://localhost:8080/api/sesion \
+            -H 'Content-Type: application/json' \
+            -d "{\"correo\":\"admin@visag.ci\",\"clave\":\"$ADMIN_CLAVE_CI\"}" | jq -r .token)
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" http://localhost:8080/api/proveedores)" = "200"
+          docker exec api whoami | grep -v root
+      - if: failure()
+        run: docker logs api

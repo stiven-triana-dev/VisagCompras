@@ -30,19 +30,24 @@ public class Orden
     public DateTime? EnviadaEn { get; private set; }
     public DateTime? RecibidaEn { get; private set; }
     public DateTime? CanceladaEn { get; private set; }
+    public string CreadaPor { get; private set; } = null!;
+    public string? EnviadaPor { get; private set; }
+    public string? RecibidaPor { get; private set; }
+    public string? CanceladaPor { get; private set; }
     public IReadOnlyList<LineaOrden> Lineas => lineas;
 
     public string Numero => $"OC-{Id:D4}";
     public int Unidades => lineas.Sum(l => l.Cantidad);
     public long Total => lineas.Sum(l => l.Subtotal);
 
-    public static Orden Nueva(int proveedorId, string? notas, IEnumerable<LineaOrden> lineas, DateTime ahora)
+    public static Orden Nueva(int proveedorId, string? notas, IEnumerable<LineaOrden> lineas, string usuario, DateTime ahora)
     {
         var orden = new Orden
         {
             ProveedorId = proveedorId,
             Estado = EstadoOrden.Borrador,
             Notas = notas,
+            CreadaPor = usuario,
             CreadaEn = ahora,
             ActualizadaEn = ahora,
         };
@@ -68,24 +73,26 @@ public class Orden
         ActualizadaEn = ahora;
     }
 
-    public void Enviar(DateTime ahora)
+    public void Enviar(string usuario, DateTime ahora)
     {
         Exigir(EstadoOrden.Borrador, "Solo se puede enviar una orden en borrador.");
         if (lineas.Count == 0) throw new ReglaDeNegocioException("No se puede enviar una orden sin productos.");
         Estado = EstadoOrden.Enviada;
         EnviadaEn = ahora;
+        EnviadaPor = usuario;
         ActualizadaEn = ahora;
     }
 
-    public void Recibir(DateTime ahora)
+    public void Recibir(string usuario, DateTime ahora)
     {
         Exigir(EstadoOrden.Enviada, "Solo se puede recibir una orden enviada.");
         Estado = EstadoOrden.Recibida;
         RecibidaEn = ahora;
+        RecibidaPor = usuario;
         ActualizadaEn = ahora;
     }
 
-    public void Cancelar(DateTime ahora)
+    public void Cancelar(string usuario, DateTime ahora)
     {
         if (Estado == EstadoOrden.Recibida)
             throw new ReglaDeNegocioException("Una orden recibida ya sumó al inventario y no se puede cancelar.");
@@ -93,6 +100,7 @@ public class Orden
             throw new ReglaDeNegocioException("La orden ya está cancelada.");
         Estado = EstadoOrden.Cancelada;
         CanceladaEn = ahora;
+        CanceladaPor = usuario;
         ActualizadaEn = ahora;
     }
 

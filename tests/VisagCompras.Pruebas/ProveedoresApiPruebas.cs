@@ -8,7 +8,7 @@ namespace VisagCompras.Pruebas;
 [Collection("api")]
 public class ProveedoresApiPruebas(FabricaApi fabrica) : IAsyncLifetime
 {
-    private readonly HttpClient cliente = fabrica.CreateClient();
+    private readonly HttpClient cliente = fabrica.ClienteAdmin();
 
     public Task InitializeAsync() => fabrica.VaciarAsync();
     public Task DisposeAsync() => Task.CompletedTask;
@@ -78,6 +78,7 @@ public class ProveedoresApiPruebas(FabricaApi fabrica) : IAsyncLifetime
 
     [Theory]
     [InlineData("", "3001234567", "a@b.co", "Nombre")]
+    [InlineData("  a  ", "3001234567", "a@b.co", "Nombre")]
     [InlineData("Textiles", "abc", "a@b.co", "Telefono")]
     [InlineData("Textiles", "3001234567", "no-es-correo", "Correo")]
     public async Task Valida_los_datos_de_entrada(string nombre, string telefono, string correo, string campo)

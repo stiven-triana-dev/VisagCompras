@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using VisagCompras.Api.Ordenes;
 using VisagCompras.Api.Proveedores;
+using VisagCompras.Api.Usuarios;
 
 namespace VisagCompras.Api.Datos;
 
@@ -10,6 +11,7 @@ public class ComprasContexto(DbContextOptions<ComprasContexto> opciones) : DbCon
 
     public DbSet<Proveedor> Proveedores => Set<Proveedor>();
     public DbSet<Orden> Ordenes => Set<Orden>();
+    public DbSet<Usuario> Usuarios => Set<Usuario>();
 
     protected override void OnModelCreating(ModelBuilder modelo)
     {
@@ -30,6 +32,10 @@ public class ComprasContexto(DbContextOptions<ComprasContexto> opciones) : DbCon
                 .HasMaxLength(10)
                 .HasConversion(estado => estado.ToString().ToLowerInvariant(), texto => Enum.Parse<EstadoOrden>(texto, true));
             o.Property(x => x.Notas).HasMaxLength(500);
+            o.Property(x => x.CreadaPor).HasMaxLength(60);
+            o.Property(x => x.EnviadaPor).HasMaxLength(60);
+            o.Property(x => x.RecibidaPor).HasMaxLength(60);
+            o.Property(x => x.CanceladaPor).HasMaxLength(60);
             o.HasOne(x => x.Proveedor).WithMany().HasForeignKey(x => x.ProveedorId).OnDelete(DeleteBehavior.Restrict);
             o.HasMany(x => x.Lineas).WithOne().HasForeignKey(l => l.OrdenId).OnDelete(DeleteBehavior.Cascade);
             o.Navigation(x => x.Lineas).UsePropertyAccessMode(PropertyAccessMode.Field);
@@ -52,6 +58,16 @@ public class ComprasContexto(DbContextOptions<ComprasContexto> opciones) : DbCon
             l.HasIndex(x => new { x.OrdenId, x.ProductoId, x.TallaId }).IsUnique().AreNullsDistinct(false);
             l.HasIndex(x => x.ProductoId);
             l.Ignore(x => x.Subtotal);
+        });
+
+        modelo.Entity<Usuario>(u =>
+        {
+            u.ToTable("usuarios", t => t.HasCheckConstraint("ck_usuarios_rol", "rol IN ('administrador', 'comprador')"));
+            u.Property(x => x.Nombre).HasMaxLength(80);
+            u.Property(x => x.Correo).HasMaxLength(60);
+            u.Property(x => x.Rol).HasMaxLength(15);
+            u.Property(x => x.ClaveHash).HasMaxLength(200);
+            u.HasIndex(x => x.Correo).IsUnique();
         });
     }
 }

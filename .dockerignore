@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+.git/
+.github/
+tests/
+scripts/
+*.md
+Dockerfile
+.dockerignore

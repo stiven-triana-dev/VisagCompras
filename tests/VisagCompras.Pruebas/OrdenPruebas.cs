@@ -4,12 +4,13 @@ namespace VisagCompras.Pruebas;
 
 public class OrdenPruebas
 {
+    private const string Quien = "compras@visag.test";
     private static readonly DateTime Lunes = new(2026, 12, 7, 15, 0, 0, DateTimeKind.Utc);
 
     private static LineaOrden Camiseta(int cantidad = 10, long costo = 25000) =>
         new("p010", "Camiseta oversize · Blanca", 2, "M", cantidad, costo);
 
-    private static Orden Borrador(params LineaOrden[] lineas) => Orden.Nueva(1, null, lineas, Lunes);
+    private static Orden Borrador(params LineaOrden[] lineas) => Orden.Nueva(1, null, lineas, Quien, Lunes);
 
     [Fact]
     public void Una_orden_nueva_empieza_en_borrador_y_suma_sus_lineas()
@@ -20,12 +21,13 @@ public class OrdenPruebas
         Assert.Equal(15, orden.Unidades);
         Assert.Equal(350000, orden.Total);
         Assert.Equal(Lunes, orden.CreadaEn);
+        Assert.Equal(Quien, orden.CreadaPor);
     }
 
     [Fact]
     public void No_se_puede_enviar_una_orden_sin_productos()
     {
-        var error = Assert.Throws<ReglaDeNegocioException>(() => Borrador().Enviar(Lunes));
+        var error = Assert.Throws<ReglaDeNegocioException>(() => Borrador().Enviar(Quien, Lunes));
         Assert.Equal("No se puede enviar una orden sin productos.", error.Message);
     }
 
@@ -33,10 +35,11 @@ public class OrdenPruebas
     public void Enviar_guarda_la_fecha_y_ya_no_deja_editar()
     {
         var orden = Borrador(Camiseta());
-        orden.Enviar(Lunes.AddHours(1));
+        orden.Enviar(Quien, Lunes.AddHours(1));
 
         Assert.Equal(EstadoOrden.Enviada, orden.Estado);
         Assert.Equal(Lunes.AddHours(1), orden.EnviadaEn);
+        Assert.Equal(Quien, orden.EnviadaPor);
         var error = Assert.Throws<ReglaDeNegocioException>(() => orden.Editar(null, [Camiseta(3)], Lunes));
         Assert.Equal("Solo se puede editar una orden en borrador.", error.Message);
     }
@@ -45,14 +48,14 @@ public class OrdenPruebas
     public void Solo_se_recibe_una_orden_enviada()
     {
         var orden = Borrador(Camiseta());
-        Assert.Throws<ReglaDeNegocioException>(() => orden.Recibir(Lunes));
+        Assert.Throws<ReglaDeNegocioException>(() => orden.Recibir(Quien, Lunes));
 
-        orden.Enviar(Lunes);
-        orden.Recibir(Lunes.AddDays(3));
+        orden.Enviar(Quien, Lunes);
+        orden.Recibir(Quien, Lunes.AddDays(3));
 
         Assert.Equal(EstadoOrden.Recibida, orden.Estado);
         Assert.Equal(Lunes.AddDays(3), orden.RecibidaEn);
-        Assert.Throws<ReglaDeNegocioException>(() => orden.Recibir(Lunes.AddDays(4)));
+        Assert.Throws<ReglaDeNegocioException>(() => orden.Recibir(Quien, Lunes.AddDays(4)));
     }
 
     [Theory]
@@ -61,9 +64,9 @@ public class OrdenPruebas
     public void Se_puede_cancelar_un_borrador_o_una_orden_enviada(bool enviarAntes)
     {
         var orden = Borrador(Camiseta());
-        if (enviarAntes) orden.Enviar(Lunes);
+        if (enviarAntes) orden.Enviar(Quien, Lunes);
 
-        orden.Cancelar(Lunes.AddDays(1));
+        orden.Cancelar(Quien, Lunes.AddDays(1));
 
         Assert.Equal(EstadoOrden.Cancelada, orden.Estado);
         Assert.Equal(Lunes.AddDays(1), orden.CanceladaEn);
@@ -73,10 +76,10 @@ public class OrdenPruebas
     public void Una_orden_recibida_no_se_puede_cancelar()
     {
         var orden = Borrador(Camiseta());
-        orden.Enviar(Lunes);
-        orden.Recibir(Lunes);
+        orden.Enviar(Quien, Lunes);
+        orden.Recibir(Quien, Lunes);
 
-        var error = Assert.Throws<ReglaDeNegocioException>(() => orden.Cancelar(Lunes));
+        var error = Assert.Throws<ReglaDeNegocioException>(() => orden.Cancelar(Quien, Lunes));
         Assert.Equal("Una orden recibida ya sumó al inventario y no se puede cancelar.", error.Message);
     }
 
@@ -84,10 +87,10 @@ public class OrdenPruebas
     public void Una_orden_cancelada_no_se_envia_ni_se_cancela_otra_vez()
     {
         var orden = Borrador(Camiseta());
-        orden.Cancelar(Lunes);
+        orden.Cancelar(Quien, Lunes);
 
-        Assert.Throws<ReglaDeNegocioException>(() => orden.Enviar(Lunes));
-        Assert.Equal("La orden ya está cancelada.", Assert.Throws<ReglaDeNegocioException>(() => orden.Cancelar(Lunes)).Message);
+        Assert.Throws<ReglaDeNegocioException>(() => orden.Enviar(Quien, Lunes));
+        Assert.Equal("La orden ya está cancelada.", Assert.Throws<ReglaDeNegocioException>(() => orden.Cancelar(Quien, Lunes)).Message);
     }
 
     [Fact]

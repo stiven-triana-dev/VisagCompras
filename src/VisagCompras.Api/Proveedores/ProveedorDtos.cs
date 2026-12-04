@@ -12,7 +12,14 @@ public record ProveedorEntrada(
     string? Telefono,
     [EmailAddress(ErrorMessage = "El correo no es válido.")]
     [StringLength(120, ErrorMessage = "El correo no puede pasar de 120 caracteres.")]
-    string? Correo);
+    string? Correo) : IValidatableObject
+{
+    public IEnumerable<ValidationResult> Validate(ValidationContext contexto)
+    {
+        if (Nombre.Trim().Length < 2)
+            yield return new ValidationResult("El nombre debe tener entre 2 y 120 caracteres.", [nameof(Nombre)]);
+    }
+}
 
 public record ProveedorRespuesta(int Id, string Nombre, string Nit, string? Telefono, string? Correo, bool Activo, DateTime CreadoEn, DateTime ActualizadoEn)
 {

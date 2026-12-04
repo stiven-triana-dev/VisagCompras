@@ -1,10 +1,22 @@
+using System.Globalization;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi;
 using Scalar.AspNetCore;
 using VisagCompras.Api.Datos;
 using VisagCompras.Api.Documentacion;
 using VisagCompras.Api.Ordenes;
+using VisagCompras.Api.Usuarios;
 
 var builder = WebApplication.CreateBuilder(args);
+
+if (builder.Configuration["PORT"] is { Length: > 0 } puerto)
+    builder.WebHost.UseUrls($"http://0.0.0.0:{puerto}");
 
 builder.Services.AddControllers(opciones =>
 {
@@ -28,6 +40,18 @@ builder.Services.AddProblemDetails(opciones =>
             contexto.ProblemDetails.Title = "La ruta no existe.";
         if (contexto.ProblemDetails.Status == StatusCodes.Status405MethodNotAllowed)
             contexto.ProblemDetails.Title = "Esta ruta no acepta ese método.";
+        if (contexto.ProblemDetails.Status == StatusCodes.Status401Unauthorized && contexto.ProblemDetails.Title == "Unauthorized")
+        {
+            contexto.ProblemDetails.Title = "Inicia sesión para continuar.";
+            contexto.ProblemDetails.Detail = contexto.HttpContext.Items.ContainsKey(UsuarioActual.SesionVencida)
+                ? "Tu sesión venció. Vuelve a iniciar sesión en POST /api/sesion."
+                : "Envía tu token con el encabezado Authorization: Bearer <token>. Lo obtienes en POST /api/sesion.";
+        }
+        if (contexto.ProblemDetails.Status == StatusCodes.Status403Forbidden && contexto.ProblemDetails.Title == "Forbidden")
+        {
+            contexto.ProblemDetails.Title = "No tienes permiso para esto.";
+            contexto.ProblemDetails.Detail = "Tu rol no puede hacer este cambio. Pídeselo a un administrador.";
+        }
         if (contexto.ProblemDetails is not Microsoft.AspNetCore.Mvc.ValidationProblemDetails validacion)
             return;
         validacion.Title = "Los datos enviados no son válidos.";
@@ -37,6 +61,47 @@ builder.Services.AddProblemDetails(opciones =>
         validacion.Errors["cuerpo"] = ["El cuerpo de la petición no es un JSON válido o tiene un dato con el tipo equivocado."];
     });
 builder.Services.AddSingleton(TimeProvider.System);
+var jwt = OpcionesJwt.Desde(builder.Configuration, builder.Environment);
+builder.Services.AddSingleton(jwt);
+builder.Services.AddSingleton<EmisorDeTokens>();
+builder.Services.AddScoped<IPasswordHasher<Usuario>, PasswordHasher<Usuario>>();
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(opciones =>
+{
+    opciones.MapInboundClaims = false;
+    opciones.TokenValidationParameters = jwt.Validacion();
+    opciones.Events = UsuarioActual.Eventos();
+});
+builder.Services.AddAuthorization(opciones =>
+    opciones.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+builder.Services.AddRateLimiter(opciones =>
+{
+    opciones.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    opciones.AddPolicy(SesionController.LimiteDeIntentos, contexto => RateLimitPartition.GetFixedWindowLimiter(
+        contexto.Connection.RemoteIpAddress?.ToString() ?? "desconocida",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = SesionController.IntentosPorMinuto, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    opciones.OnRejected = async (rechazo, _) =>
+    {
+        var espera = rechazo.Lease.TryGetMetadata(MetadataName.RetryAfter, out var tiempo) ? tiempo : TimeSpan.FromMinutes(1);
+        rechazo.HttpContext.Response.Headers.RetryAfter = Math.Ceiling(espera.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        await rechazo.HttpContext.RequestServices.GetRequiredService<IProblemDetailsService>().WriteAsync(new()
+        {
+            HttpContext = rechazo.HttpContext,
+            ProblemDetails =
+            {
+                Status = StatusCodes.Status429TooManyRequests,
+                Title = "Demasiados intentos.",
+                Detail = "Espera un minuto antes de volver a intentar iniciar sesión.",
+            },
+        });
+    };
+});
+builder.Services.Configure<ForwardedHeadersOptions>(opciones =>
+{
+    opciones.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    opciones.ForwardLimit = 1;
+    opciones.KnownIPNetworks.Clear();
+    opciones.KnownProxies.Clear();
+});
 builder.Services.AddScoped<CatalogoVisagShop>();
 builder.Services.AddScoped<InventarioVisagStock>();
 builder.Services.AddDbContext<ComprasContexto>(opciones =>
@@ -50,14 +115,23 @@ builder.Services.AddSwaggerGen(opciones =>
     opciones.SchemaFilter<ReglasDeRecords>();
     opciones.SchemaFilter<EjemploProveedor>();
     opciones.SchemaFilter<EjemploOrden>();
+    opciones.OperationFilter<SeguridadPorRuta>();
+    opciones.AddSecurityDefinition(SeguridadPorRuta.Esquema, new OpenApiSecurityScheme
+    {
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        Description = "Pega aquí el token que devuelve POST /api/sesion.",
+    });
     string[] flujo =
     [
-        "GET api/estado",
+        "GET api/estado", "POST api/sesion", "GET api/sesion/yo",
         "GET api/proveedores", "GET api/proveedores/{id}", "POST api/proveedores", "PUT api/proveedores/{id}",
         "DELETE api/proveedores/{id}", "POST api/proveedores/{id}/reactivar",
         "GET api/ordenes", "GET api/ordenes/{id}", "POST api/ordenes", "PUT api/ordenes/{id}",
         "POST api/ordenes/{id}/enviar", "POST api/ordenes/{id}/recibir", "POST api/ordenes/{id}/cancelar",
         "GET api/reportes/costos",
+        "GET api/usuarios", "GET api/usuarios/{id}", "POST api/usuarios", "DELETE api/usuarios/{id}", "POST api/usuarios/{id}/reactivar",
     ];
     opciones.OrderActionsBy(ruta => $"{Array.IndexOf(flujo, $"{ruta.HttpMethod} {ruta.RelativePath}"):D2}");
     opciones.SwaggerDoc("v1", new()
@@ -67,6 +141,7 @@ builder.Services.AddSwaggerGen(opciones =>
         Description = """
             Registra **a quién le compra mercancía VisagShop** y cuánto cuesta, para completar el inventario de [VisagStock](https://visagstock.onrender.com).
 
+            - Para usar la API, **inicia sesión** en `POST /api/sesion` y pega el token en el botón de autenticación. El **administrador** puede todo; el **comprador** crea, edita y envía órdenes, pero no recibe mercancía, no cancela ni cambia proveedores.
             - El **NIT** se valida con el dígito de verificación de la DIAN (`800197268-4`).
             - Los proveedores **no se borran, se desactivan**, para no perder el historial de compras.
             - Una **orden de compra** pasa por borrador → enviada → recibida (o cancelada). Al recibirla, cada línea entra al inventario de VisagStock como un ingreso, todo en una sola transacción.
@@ -80,16 +155,24 @@ builder.Services.AddSwaggerGen(opciones =>
 
 var app = builder.Build();
 
-if (app.Configuration.GetValue<bool>("MIGRAR_AL_INICIAR"))
+using (var alcance = app.Services.CreateScope())
 {
-    using var alcance = app.Services.CreateScope();
-    await alcance.ServiceProvider.GetRequiredService<ComprasContexto>().Database.MigrateAsync();
+    var db = alcance.ServiceProvider.GetRequiredService<ComprasContexto>();
+    if (app.Configuration.GetValue<bool>("MIGRAR_AL_INICIAR"))
+        await db.Database.MigrateAsync();
+    await PrimerAdministrador.CrearSiFaltaAsync(db, alcance.ServiceProvider.GetRequiredService<IPasswordHasher<Usuario>>(),
+        app.Configuration, TimeProvider.System.GetUtcNow().UtcDateTime);
 }
 
+if (app.Configuration.GetValue<bool>("DETRAS_DE_PROXY"))
+    app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseStaticFiles();
 app.UseSwagger();
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
 app.MapScalarApiReference("/docs", opciones => opciones
     .WithTitle("VisagCompras · API")
     .WithOpenApiRoutePattern("/swagger/{documentName}/swagger.json")
@@ -109,11 +192,14 @@ app.MapScalarApiReference("/docs", opciones => opciones
         """)
     .WithDefaultHttpClient(ScalarTarget.CSharp, ScalarClient.HttpClient)
     .HideDeveloperTools()
-    .ExpandAllTags());
+    .AddPreferredSecuritySchemes(SeguridadPorRuta.Esquema)
+    .ExpandAllTags())
+    .AllowAnonymous();
 
-app.MapGet("/", () => Results.Redirect("/docs")).ExcludeFromDescription();
-app.MapGet("/swagger", () => Results.Redirect("/docs")).ExcludeFromDescription();
+app.MapGet("/", () => Results.Redirect("/docs")).ExcludeFromDescription().AllowAnonymous();
+app.MapGet("/swagger", () => Results.Redirect("/docs")).ExcludeFromDescription().AllowAnonymous();
 app.MapGet("/api/estado", () => Results.Ok(new { estado = "ok" }))
+    .AllowAnonymous()
     .WithTags("Estado")
     .WithSummary("Ver si la API está en pie")
     .WithDescription("Responde `ok` cuando la API está corriendo. Sirve para que Render sepa que el servicio está vivo.");

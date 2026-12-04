@@ -1,9 +1,15 @@
+using System.Net;
+using System.Net.Http.Headers;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using VisagCompras.Api.Datos;
+using VisagCompras.Api.Usuarios;
 
 namespace VisagCompras.Pruebas;
 
@@ -15,6 +21,19 @@ public class FabricaApi : WebApplicationFactory<Program>, IAsyncLifetime
     private static readonly string CadenaDePrueba =
         Environment.GetEnvironmentVariable("CONEXION_PRUEBAS")
         ?? "Host=localhost;Port=5432;Database=visagcompras_test;Username=visag;Password=visag_local_test";
+
+    public const string ClaveJwt = "clave-jwt-solo-para-las-pruebas-de-visagcompras";
+    public const string CabeceraIp = "X-Ip-Prueba";
+    public static readonly Usuario Admin = new() { Id = 1, Nombre = "Ana Administradora", Correo = "admin@visag.test", Rol = Roles.Administrador };
+    public static readonly Usuario Comprador = new() { Id = 2, Nombre = "Carlos Comprador", Correo = "compras@visag.test", Rol = Roles.Comprador };
+    public const string ClaveAdmin = "clave-admin-de-prueba";
+    public const string ClaveComprador = "clave-compras-de-prueba";
+
+    private static readonly string Usuarios = $"""
+        INSERT INTO compras.usuarios (nombre, correo, rol, clave_hash, activo, creado_en, actualizado_en) VALUES
+          ('{Admin.Nombre}', '{Admin.Correo}', '{Admin.Rol}', '{Hash(ClaveAdmin)}', TRUE, NOW(), NOW()),
+          ('{Comprador.Nombre}', '{Comprador.Correo}', '{Comprador.Rol}', '{Hash(ClaveComprador)}', TRUE, NOW(), NOW());
+        """;
 
     private const string Catalogo = """
         INSERT INTO public.sizes (id, name) VALUES (1, 'S'), (2, 'M'), (3, 'L'), (4, '40'), (14, 'Ajustable');
@@ -33,7 +52,33 @@ public class FabricaApi : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("DATABASE_URL", "");
         builder.UseSetting("ConnectionStrings:Compras", CadenaDePrueba);
         builder.UseSetting("MIGRAR_AL_INICIAR", "false");
+        builder.UseSetting("JWT_CLAVE", ClaveJwt);
+        builder.ConfigureTestServices(servicios => servicios.AddSingleton<IStartupFilter, IpDePrueba>());
     }
+
+    public static string Hash(string clave) => new PasswordHasher<Usuario>().HashPassword(null!, clave);
+
+    public HttpClient ClienteAdmin() => ClienteDe(Admin);
+    public HttpClient ClienteComprador() => ClienteDe(Comprador);
+
+    public HttpClient ClienteDe(Usuario usuario) => ClienteConToken(Services.GetRequiredService<EmisorDeTokens>().Emitir(usuario).Token);
+
+    public HttpClient ClienteConToken(string token)
+    {
+        var cliente = CreateClient();
+        cliente.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return cliente;
+    }
+
+    public HttpClient ClienteSinSesion(string? ip = null)
+    {
+        var cliente = CreateClient();
+        if (ip is not null) cliente.DefaultRequestHeaders.Add(CabeceraIp, ip);
+        return cliente;
+    }
+
+    public ComprasContexto NuevoContexto() =>
+        new(new DbContextOptionsBuilder<ComprasContexto>().UseNpgsql(CadenaDePrueba).UseSnakeCaseNamingConvention().Options);
 
     public async Task InitializeAsync()
     {
@@ -49,9 +94,10 @@ public class FabricaApi : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     public Task VaciarAsync() => EjecutarAsync($"""
-        TRUNCATE compras.lineas_orden, compras.ordenes, compras.proveedores RESTART IDENTITY CASCADE;
+        TRUNCATE compras.lineas_orden, compras.ordenes, compras.proveedores, compras.usuarios RESTART IDENTITY CASCADE;
         TRUNCATE inventario.movimientos, inventario.existencias, public.product_sizes, public.products, public.sizes RESTART IDENTITY CASCADE;
         {Catalogo}
+        {Usuarios}
         """);
 
     public async Task EjecutarAsync(string sql)
@@ -101,6 +147,20 @@ public class FabricaApi : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     Task IAsyncLifetime.DisposeAsync() => Task.CompletedTask;
+}
+
+public class IpDePrueba : IStartupFilter
+{
+    public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> siguiente) => app =>
+    {
+        app.Use(async (contexto, continuar) =>
+        {
+            if (contexto.Request.Headers.TryGetValue(FabricaApi.CabeceraIp, out var ip))
+                contexto.Connection.RemoteIpAddress = IPAddress.Parse(ip.ToString());
+            await continuar();
+        });
+        siguiente(app);
+    };
 }
 
 [CollectionDefinition("api")]

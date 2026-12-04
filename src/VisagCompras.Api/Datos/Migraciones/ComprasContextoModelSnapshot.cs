@@ -103,13 +103,29 @@ namespace VisagCompras.Api.Datos.Migraciones
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("cancelada_en");
 
+                    b.Property<string>("CanceladaPor")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("cancelada_por");
+
                     b.Property<DateTime>("CreadaEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("creada_en");
 
+                    b.Property<string>("CreadaPor")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("creada_por");
+
                     b.Property<DateTime?>("EnviadaEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("enviada_en");
+
+                    b.Property<string>("EnviadaPor")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("enviada_por");
 
                     b.Property<string>("Estado")
                         .IsRequired()
@@ -129,6 +145,11 @@ namespace VisagCompras.Api.Datos.Migraciones
                     b.Property<DateTime?>("RecibidaEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("recibida_en");
+
+                    b.Property<string>("RecibidaPor")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("recibida_por");
 
                     b.HasKey("Id")
                         .HasName("pk_ordenes");
@@ -196,6 +217,64 @@ namespace VisagCompras.Api.Datos.Migraciones
                         .HasDatabaseName("ix_proveedores_nit");
 
                     b.ToTable("proveedores", "compras");
+                });
+
+            modelBuilder.Entity("VisagCompras.Api.Usuarios.Usuario", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activo");
+
+                    b.Property<DateTime>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<string>("ClaveHash")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("clave_hash");
+
+                    b.Property<string>("Correo")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("correo");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("nombre");
+
+                    b.Property<string>("Rol")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)")
+                        .HasColumnName("rol");
+
+                    b.HasKey("Id")
+                        .HasName("pk_usuarios");
+
+                    b.HasIndex("Correo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_usuarios_correo");
+
+                    b.ToTable("usuarios", "compras", t =>
+                        {
+                            t.HasCheckConstraint("ck_usuarios_rol", "rol IN ('administrador', 'comprador')");
+                        });
                 });
 
             modelBuilder.Entity("VisagCompras.Api.Ordenes.LineaOrden", b =>
