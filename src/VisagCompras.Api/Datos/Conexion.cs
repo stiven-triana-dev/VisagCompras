@@ -25,6 +25,7 @@ public static class Conexion
             Database = Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/')),
             Username = Uri.UnescapeDataString(usuario[0]),
             Password = usuario.Length > 1 ? Uri.UnescapeDataString(usuario[1]) : null,
+            GssEncryptionMode = GssEncryptionMode.Disable,
         };
         var parametros = System.Web.HttpUtility.ParseQueryString(uri.Query);
         if (parametros["sslmode"] is { } ssl && Enum.TryParse<SslMode>(ssl, true, out var modo))

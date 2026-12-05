@@ -20,5 +20,7 @@ services:
         value: "true"
       - key: DETRAS_DE_PROXY
         value: "true"
+      - key: ENCABEZADO_IP_CLIENTE
+        value: CF-Connecting-IP
       - key: DEMO_ACTIVO
         value: "true"

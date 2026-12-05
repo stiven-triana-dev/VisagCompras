@@ -17,6 +17,7 @@ public class ConexionPruebas
         Assert.Equal("usuario", partes.Username);
         Assert.Equal("cl@ve", partes.Password);
         Assert.Equal(SslMode.Require, partes.SslMode);
+        Assert.Equal(GssEncryptionMode.Disable, partes.GssEncryptionMode);
     }
 
     [Fact]

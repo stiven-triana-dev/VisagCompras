@@ -4,6 +4,8 @@
 
 Mi tienda VisagShop le compra mercancía a varios proveedores. En [VisagStock](https://github.com/stiven-triana-dev/VisagStock) ya llevaba el inventario, pero solo sabía cuántas unidades entraban, no a quién se las compré ni cuánto me costaron. VisagCompras es la API que llena ese hueco: guarda los proveedores, las órdenes de compra y el costo de cada producto. La hice en **C# con ASP.NET Core (.NET 10)**.
 
+**Está en línea:** [visagcompras.onrender.com](https://visagcompras.onrender.com). Puedes probarla con las cuentas de [la demostración](#la-demostración). Como usa el plan gratis de Render, la primera visita puede tardar un rato mientras la API despierta.
+
 ## Cómo funciona
 
 ### Quién puede hacer qué
@@ -142,6 +144,7 @@ Ninguna clave está escrita en el código; todo se configura con variables de en
 - `PORT`: el puerto en el que escucha; Render lo pone solo.
 - `DEMO_ACTIVO`: convertir la API en la demostración de arriba. Ojo: al arrancar borra los proveedores y las órdenes.
 - `DETRAS_DE_PROXY`: ponerla en `true` cuando la API está detrás del proxy de Render, para que el límite de intentos use la IP real de cada persona y no la del proxy.
+- `ENCABEZADO_IP_CLIENTE`: de qué cabecera sale esa IP real. En Render es `CF-Connecting-IP`, porque delante está Cloudflare; si no se pone, se usa `X-Forwarded-For`.
 
 ### Con Docker
 
@@ -166,7 +169,7 @@ psql -d mi_base -v clave='...' -v base=mi_base -f scripts/permisos.sql
 
 ## Pruebas
 
-Tiene **119 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto es lo que revisan:
+Tiene **120 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto es lo que revisan:
 
 - El dígito de verificación del NIT, con NIT reales (DIAN, Bancolombia) y con NIT mal escritos.
 - Que la URL de Neon se convierta bien en la cadena de conexión de Npgsql.
@@ -179,7 +182,7 @@ Tiene **119 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto e
 - Cinco «recibir» a la vez sobre la misma orden: solo uno suma al inventario. Quité el bloqueo a propósito para ver fallar la prueba y lo volví a poner.
 - Todo o nada: si un producto ya no existe en la tienda, la orden no se recibe y no entra ninguna línea.
 - El reporte de costos: costo promedio, último costo, margen, que solo cuente lo recibido y que no invente un margen sin precio.
-- La sesión: entrar, ver quién soy, clave mala y correo inexistente con la misma respuesta, token falso, token vencido, usuario desactivado y el `429` al sexto intento, mientras otra conexión sí puede entrar.
+- La sesión: entrar, ver quién soy, clave mala y correo inexistente con la misma respuesta, token falso, token vencido, usuario desactivado y el `429` al sexto intento, mientras otra conexión sí puede entrar. También que, detrás de Cloudflare, el límite siga a la persona aunque cambie el proxy o alguien falsifique `X-Forwarded-For`.
 - Los roles: el comprador crea y envía, pero recibe `403` en las nueve rutas del administrador sin que cambie nada, y quién hizo cada paso queda en la orden y en el kárdex.
 - Que ninguna ruta quede abierta: una prueba lee el documento OpenAPI y llama cada ruta sin token. Todas deben responder `401`, menos el estado y el inicio de sesión.
 - Los usuarios: crear, correo repetido aunque cambien las mayúsculas, validaciones, la clave guardada cifrada, no poder desactivarse a sí mismo, reactivar y el primer administrador.
@@ -263,9 +266,12 @@ Las tablas de VisagStock las creo en las pruebas con **una copia exacta de su mi
 
 **Si la demostración arrancaba una vez sin `ADMIN_CORREO`, mi cuenta ya no se creaba nunca.** El primer administrador solo se creaba si no había ningún usuario, y las cuentas de prueba ya contaban. Lo encontré al revisar todo antes de publicar. Ahora no cuentan, y la limpieza de la demostración corre antes de crear mi cuenta. Escribí primero la prueba que lo mostraba.
 
+**Ya en Render, el límite de 5 intentos por minuto no frenaba a nadie.** En las pruebas pasaba, pero al probarlo en línea mandé 7 claves malas seguidas y ninguna recibió `429`; con una IP inventada, a veces el bloqueo llegaba antes de tiempo. Delante de Render está Cloudflare, y la API tomaba como mía la IP de sus servidores, que cambia en cada petición y se comparte entre muchas personas. La documentación de Render no dice qué cabecera trae la IP real, así que no la adiviné: escribí una prueba que reproducía el fallo y ahora la IP sale de `CF-Connecting-IP`, que Cloudflare llena con la IP de quien hace la petición. El nombre de la cabecera se configura con `ENCABEZADO_IP_CLIENTE`.
+
+**El registro de Render decía `Cannot load library libgssapi_krb5.so.2`.** Npgsql intentaba cifrar la conexión con Kerberos y la imagen de ASP.NET no trae esa librería. No hacía daño, porque la conexión seguía por SSL, pero ensuciaba el registro. Lo apagué con `GssEncryptionMode.Disable` en la conexión que sale de `DATABASE_URL`.
+
 ## Lo que falta
 
-- Publicarla en Render, con la base en Neon y el usuario de `permisos.sql`.
 - Poder cambiar la propia clave y recuperarla por correo.
 - Tokens de renovación, para no tener que volver a entrar cada 8 horas.
 - Recibir una orden en partes.

@@ -99,6 +99,8 @@ builder.Services.AddRateLimiter(opciones =>
 builder.Services.Configure<ForwardedHeadersOptions>(opciones =>
 {
     opciones.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    if (builder.Configuration["ENCABEZADO_IP_CLIENTE"] is { Length: > 0 } encabezado)
+        opciones.ForwardedForHeaderName = encabezado;
     opciones.ForwardLimit = 1;
     opciones.KnownIPNetworks.Clear();
     opciones.KnownProxies.Clear();

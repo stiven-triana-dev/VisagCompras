@@ -142,4 +142,26 @@ public class SesionApiPruebas(FabricaApi fabrica) : IAsyncLifetime
         var otraConexion = await EntrarAsync(fabrica.ClienteSinSesion(IpNueva()), FabricaApi.Admin.Correo, FabricaApi.ClaveAdmin);
         Assert.Equal(HttpStatusCode.OK, otraConexion.StatusCode);
     }
+
+    [Fact]
+    public async Task Detras_de_cloudflare_el_limite_usa_la_ip_real_aunque_cambie_el_proxy_o_falsifiquen_otra()
+    {
+        await using var render = fabrica.WithWebHostBuilder(b => b
+            .UseSetting("DETRAS_DE_PROXY", "true")
+            .UseSetting("ENCABEZADO_IP_CLIENTE", "CF-Connecting-IP"));
+        HttpClient Peticion(string ipReal)
+        {
+            var cliente = render.CreateClient();
+            cliente.DefaultRequestHeaders.Add(FabricaApi.CabeceraIp, IpNueva());
+            cliente.DefaultRequestHeaders.Add("X-Forwarded-For", $"203.0.113.{Random.Shared.Next(1, 250)}");
+            cliente.DefaultRequestHeaders.Add("CF-Connecting-IP", ipReal);
+            return cliente;
+        }
+
+        for (var intento = 1; intento <= SesionController.IntentosPorMinuto; intento++)
+            Assert.Equal(HttpStatusCode.Unauthorized, (await EntrarAsync(Peticion("198.51.100.20"), FabricaApi.Admin.Correo, $"clave-{intento}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await EntrarAsync(Peticion("198.51.100.20"), FabricaApi.Admin.Correo, FabricaApi.ClaveAdmin)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await EntrarAsync(Peticion("198.51.100.21"), FabricaApi.Admin.Correo, FabricaApi.ClaveAdmin)).StatusCode);
+    }
 }
