@@ -43,6 +43,13 @@ public class OrdenesApiPruebas(FabricaApi fabrica) : IAsyncLifetime
     private static async Task<JsonElement> ProblemaAsync(HttpResponseMessage respuesta) =>
         await respuesta.Content.ReadFromJsonAsync<JsonElement>();
 
+    private Task<HttpResponseMessage> RecibirAsync(int id, params (int LineaId, int Cantidad)[] llegaron) =>
+        cliente.PostAsJsonAsync($"/api/ordenes/{id}/recibir", new RecepcionEntrada([.. llegaron.Select(l => new LineaRecibida(l.LineaId, l.Cantidad))]));
+
+    private async Task<OrdenRespuesta> OrdenAsync(int id) => (await cliente.GetFromJsonAsync<OrdenRespuesta>($"/api/ordenes/{id}"))!;
+
+    private static int LineaDe(OrdenRespuesta orden, string productoId) => orden.Lineas.Single(l => l.ProductoId == productoId).Id;
+
     [Fact]
     public async Task Crea_un_borrador_con_el_nombre_del_producto_y_la_talla_y_su_total()
     {
@@ -156,8 +163,8 @@ public class OrdenesApiPruebas(FabricaApi fabrica) : IAsyncLifetime
         Assert.Equal(new StockPrueba(24, 1), await fabrica.StockAsync("p050", null));
         Assert.Equal(
             [
-                new MovimientoPrueba("p010", 2, "ingreso", 10, 13, "OC-0001 · Textiles Andinos", FabricaApi.Admin.Correo),
-                new MovimientoPrueba("p050", null, "ingreso", 24, 24, "OC-0001 · Textiles Andinos", FabricaApi.Admin.Correo),
+                new MovimientoPrueba("p010", 2, "ingreso", 10, 13, "OC-0001 · entrega 1 · Textiles Andinos", FabricaApi.Admin.Correo),
+                new MovimientoPrueba("p050", null, "ingreso", 24, 24, "OC-0001 · entrega 1 · Textiles Andinos", FabricaApi.Admin.Correo),
             ],
             await fabrica.MovimientosAsync());
     }
@@ -170,7 +177,7 @@ public class OrdenesApiPruebas(FabricaApi fabrica) : IAsyncLifetime
         var respuesta = await AccionAsync(orden.Id, "recibir");
 
         Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
-        Assert.Equal("Solo se puede recibir una orden enviada.", (await ProblemaAsync(respuesta)).GetProperty("detail").GetString());
+        Assert.Equal("Solo se puede recibir una orden enviada o recibida en parte.", (await ProblemaAsync(respuesta)).GetProperty("detail").GetString());
         Assert.Empty(await fabrica.MovimientosAsync());
     }
 
@@ -299,5 +306,127 @@ public class OrdenesApiPruebas(FabricaApi fabrica) : IAsyncLifetime
         var ejemplo = esquemas.GetProperty("OrdenEntrada").GetProperty("example");
         var respuesta = await cliente.PostAsync("/api/ordenes", new StringContent(ejemplo.GetRawText(), System.Text.Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.Created, respuesta.StatusCode);
+    }
+
+    [Fact]
+    public async Task Recibir_una_parte_deja_la_orden_parcial_y_suma_solo_lo_que_llego()
+    {
+        await fabrica.EjecutarAsync("""
+            INSERT INTO inventario.existencias (producto_id, talla_id, cantidad, minimo) VALUES ('p010', 2, 3, 2);
+            """);
+        var orden = await EnviadaAsync(Camisetas(10), Medias(24));
+
+        var respuesta = await RecibirAsync(orden.Id, (LineaDe(orden, "p010"), 6));
+
+        Assert.Equal(HttpStatusCode.OK, respuesta.StatusCode);
+        var parcial = (await respuesta.Content.ReadFromJsonAsync<OrdenRespuesta>())!;
+        Assert.Equal(EstadoOrden.Parcial, parcial.Estado);
+        Assert.Null(parcial.RecibidaEn);
+        Assert.Equal(6, parcial.UnidadesRecibidas);
+        Assert.Equal([(6, 4), (0, 24)], parcial.Lineas.Select(l => (l.Recibidas, l.Pendientes)));
+        var entrega = Assert.Single(parcial.Recepciones);
+        Assert.Equal((1, FabricaApi.Admin.Correo, 6), (entrega.Numero, entrega.RecibidaPor, entrega.Unidades));
+        Assert.Equal(new StockPrueba(9, 1), await fabrica.StockAsync("p010", 2));
+        Assert.Equal(
+            [new MovimientoPrueba("p010", 2, "ingreso", 6, 9, "OC-0001 · entrega 1 · Textiles Andinos", FabricaApi.Admin.Correo)],
+            await fabrica.MovimientosAsync());
+    }
+
+    [Fact]
+    public async Task Una_segunda_entrega_sin_cuerpo_recibe_lo_que_faltaba_y_completa_la_orden()
+    {
+        var orden = await EnviadaAsync(Camisetas(10), Medias(24));
+        await RecibirAsync(orden.Id, (LineaDe(orden, "p010"), 6));
+
+        var respuesta = await AccionAsync(orden.Id, "recibir");
+
+        Assert.Equal(HttpStatusCode.OK, respuesta.StatusCode);
+        var recibida = (await respuesta.Content.ReadFromJsonAsync<OrdenRespuesta>())!;
+        Assert.Equal(EstadoOrden.Recibida, recibida.Estado);
+        Assert.NotNull(recibida.RecibidaEn);
+        Assert.Equal(34, recibida.UnidadesRecibidas);
+        Assert.All(recibida.Lineas, l => Assert.Equal(0, l.Pendientes));
+        Assert.Equal([6, 28], recibida.Recepciones.Select(r => r.Unidades));
+        Assert.Equal([("p010", 4), ("p050", 24)], recibida.Recepciones[1].Lineas.Select(l => (l.ProductoId, l.Cantidad)));
+        Assert.Equal(new StockPrueba(10, 2), await fabrica.StockAsync("p010", 2));
+        Assert.Equal(new StockPrueba(24, 1), await fabrica.StockAsync("p050", null));
+    }
+
+    [Fact]
+    public async Task No_se_puede_recibir_mas_de_lo_que_falta_y_no_cambia_nada()
+    {
+        var orden = await EnviadaAsync(Camisetas(10), Medias(24));
+        await RecibirAsync(orden.Id, (LineaDe(orden, "p010"), 6));
+
+        var respuesta = await RecibirAsync(orden.Id, (LineaDe(orden, "p050"), 24), (LineaDe(orden, "p010"), 5));
+
+        Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+        Assert.Equal(
+            "De Camiseta oversize · Blanca talla M faltan 4 unidades; no se pueden recibir 5.",
+            (await ProblemaAsync(respuesta)).GetProperty("detail").GetString());
+        var sinCambios = await OrdenAsync(orden.Id);
+        Assert.Equal((EstadoOrden.Parcial, 6), (sinCambios.Estado, sinCambios.UnidadesRecibidas));
+        Assert.Single(sinCambios.Recepciones);
+        Assert.Single(await fabrica.MovimientosAsync());
+    }
+
+    [Fact]
+    public async Task Una_linea_de_otra_orden_o_repetida_da_409()
+    {
+        var orden = await EnviadaAsync(Camisetas(10));
+        var otra = await CrearAsync(orden.ProveedorId, Gorras(12));
+        await AccionAsync(otra.Id, "enviar");
+        var linea = LineaDe(orden, "p010");
+
+        var ajena = await RecibirAsync(orden.Id, (LineaDe(otra, "p001"), 1));
+        var repetida = await RecibirAsync(orden.Id, (linea, 2), (linea, 3));
+
+        Assert.Equal(HttpStatusCode.Conflict, ajena.StatusCode);
+        Assert.Equal($"La línea {LineaDe(otra, "p001")} no pertenece a la orden OC-0001.", (await ProblemaAsync(ajena)).GetProperty("detail").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, repetida.StatusCode);
+        Assert.Equal($"La línea {linea} aparece más de una vez en la entrega.", (await ProblemaAsync(repetida)).GetProperty("detail").GetString());
+        Assert.Empty(await fabrica.MovimientosAsync());
+    }
+
+    [Fact]
+    public async Task Una_entrega_vacia_o_con_cantidad_cero_da_400()
+    {
+        var orden = await EnviadaAsync(Camisetas(10));
+
+        var vacia = await cliente.PostAsJsonAsync($"/api/ordenes/{orden.Id}/recibir", new RecepcionEntrada([]));
+        var cero = await RecibirAsync(orden.Id, (LineaDe(orden, "p010"), 0));
+
+        Assert.Equal(HttpStatusCode.BadRequest, vacia.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, cero.StatusCode);
+        Assert.Equal(EstadoOrden.Enviada, (await OrdenAsync(orden.Id)).Estado);
+    }
+
+    [Fact]
+    public async Task Cancelar_una_orden_parcial_conserva_lo_que_ya_llego()
+    {
+        var orden = await EnviadaAsync(Camisetas(10));
+        await RecibirAsync(orden.Id, (LineaDe(orden, "p010"), 6));
+
+        var cancelada = await AccionAsync(orden.Id, "cancelar");
+        var otraEntrega = await AccionAsync(orden.Id, "recibir");
+
+        Assert.Equal(HttpStatusCode.OK, cancelada.StatusCode);
+        var final = (await cancelada.Content.ReadFromJsonAsync<OrdenRespuesta>())!;
+        Assert.Equal((EstadoOrden.Cancelada, 6), (final.Estado, final.UnidadesRecibidas));
+        Assert.Equal(HttpStatusCode.Conflict, otraEntrega.StatusCode);
+        Assert.Equal(new StockPrueba(6, 1), await fabrica.StockAsync("p010", 2));
+    }
+
+    [Fact]
+    public async Task Se_pueden_listar_las_ordenes_parciales()
+    {
+        var parcial = await EnviadaAsync(Camisetas(10));
+        await RecibirAsync(parcial.Id, (LineaDe(parcial, "p010"), 1));
+        var enviada = await CrearAsync(parcial.ProveedorId, Gorras(12));
+        await AccionAsync(enviada.Id, "enviar");
+
+        var ordenes = (await cliente.GetFromJsonAsync<List<OrdenRespuesta>>("/api/ordenes?estado=parcial"))!;
+
+        Assert.Equal([parcial.Id], ordenes.Select(o => o.Id));
     }
 }

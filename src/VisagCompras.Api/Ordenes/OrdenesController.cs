@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.EntityFrameworkCore;
 using VisagCompras.Api.Datos;
 using VisagCompras.Api.Demostracion;
@@ -15,7 +16,7 @@ public class OrdenesController(ComprasContexto db, CatalogoVisagShop catalogo, I
 {
     [HttpGet]
     [EndpointSummary("Listar órdenes de compra")]
-    [EndpointDescription("Las más nuevas primero. Se puede filtrar por `estado` (borrador, enviada, recibida, cancelada) y por `proveedorId`.")]
+    [EndpointDescription("Las más nuevas primero. Se puede filtrar por `estado` (borrador, enviada, parcial, recibida, cancelada) y por `proveedorId`.")]
     public async Task<IEnumerable<OrdenRespuesta>> Listar([FromQuery] EstadoOrden? estado, [FromQuery] int? proveedorId)
     {
         var consulta = ConLineas().AsNoTracking();
@@ -88,21 +89,30 @@ public class OrdenesController(ComprasContexto db, CatalogoVisagShop catalogo, I
     [HttpPost("{id:int}/recibir")]
     [Authorize(Roles = Roles.Administrador)]
     [EndpointSummary("Recibir la mercancía")]
-    [EndpointDescription("Pasa de enviada a recibida y suma cada línea al inventario de VisagStock como un **ingreso** en el kárdex, con el correo de quien la recibe. Todo ocurre en una sola transacción: si una línea falla, no cambia nada.")]
+    [EndpointDescription("""
+        Sin cuerpo recibe todo lo que falta. Si el proveedor mandó solo una parte, envía las líneas que llegaron:
+        `{ "lineas": [{ "lineaId": 1, "cantidad": 8 }] }` (el `id` de cada línea sale al consultar la orden).
+        Mientras falte algo la orden queda **parcial** y se puede volver a recibir; cuando llega todo pasa a **recibida**.
+        Cada entrega suma al inventario de VisagStock solo lo que llegó, como un **ingreso** en el kárdex con el correo de quien la recibe,
+        y queda en el historial de la orden. Recibir más de lo que falta da 409. Todo ocurre en una sola transacción: si una línea falla, no cambia nada.
+        """)]
     [ProducesResponseType<OrdenRespuesta>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<OrdenRespuesta>> Recibir(int id)
+    public async Task<ActionResult<OrdenRespuesta>> Recibir(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RecepcionEntrada? entrada)
     {
         var resultado = await CambiarAsync(id, async orden =>
         {
-            orden.Recibir(User.CorreoUsuario(), Ahora());
-            var motivo = $"{orden.Numero} · {orden.Proveedor.Nombre}";
-            foreach (var linea in orden.Lineas.OrderBy(l => l.Id))
+            var cantidades = entrada?.Lineas.Select(l => (l.LineaId, l.Cantidad)).ToList();
+            var recepcion = orden.Recibir(cantidades, User.CorreoUsuario(), Ahora());
+            var motivo = $"{orden.Numero} · entrega {recepcion.Numero} · {orden.Proveedor.Nombre}";
+            foreach (var llegada in recepcion.Lineas)
             {
+                var linea = llegada.Linea;
                 if (!await catalogo.ExisteAsync(linea.ProductoId))
                     throw new ReglaDeNegocioException($"El producto {linea.ProductoId} ({linea.ProductoNombre}) ya no está en VisagShop. Cancela esta orden y crea una nueva sin ese producto.");
-                if (!demo.Activo) await inventario.SumarAsync(linea, motivo, User.CorreoUsuario());
+                if (!demo.Activo) await inventario.SumarAsync(linea, llegada.Cantidad, motivo, User.CorreoUsuario());
             }
             return null;
         });
@@ -112,7 +122,7 @@ public class OrdenesController(ComprasContexto db, CatalogoVisagShop catalogo, I
     [HttpPost("{id:int}/cancelar")]
     [Authorize(Roles = Roles.Administrador)]
     [EndpointSummary("Cancelar la orden")]
-    [EndpointDescription("Se puede cancelar un borrador o una orden enviada. Una orden recibida ya sumó al inventario y no se cancela.")]
+    [EndpointDescription("Se puede cancelar un borrador, una orden enviada o una **parcial** (lo que falta ya no llegará; lo recibido se queda en el inventario). Una orden recibida completa no se cancela.")]
     [ProducesResponseType<OrdenRespuesta>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -142,7 +152,11 @@ public class OrdenesController(ComprasContexto db, CatalogoVisagShop catalogo, I
         return await RespuestaAsync(id);
     }
 
-    private IQueryable<Orden> ConLineas() => db.Ordenes.Include(o => o.Lineas).Include(o => o.Proveedor);
+    private IQueryable<Orden> ConLineas() => db.Ordenes
+        .Include(o => o.Lineas)
+        .Include(o => o.Proveedor)
+        .Include(o => o.Recepciones).ThenInclude(r => r.Lineas).ThenInclude(l => l.Linea)
+        .AsSplitQuery();
 
     private async Task<OrdenRespuesta> RespuestaAsync(int id)
     {

@@ -36,6 +36,10 @@ namespace VisagCompras.Api.Datos.Migraciones
                         .HasColumnType("integer")
                         .HasColumnName("cantidad");
 
+                    b.Property<int>("CantidadRecibida")
+                        .HasColumnType("integer")
+                        .HasColumnName("cantidad_recibida");
+
                     b.Property<long>("CostoUnitario")
                         .HasColumnType("bigint")
                         .HasColumnName("costo_unitario");
@@ -83,6 +87,45 @@ namespace VisagCompras.Api.Datos.Migraciones
                             t.HasCheckConstraint("ck_lineas_orden_cantidad", "cantidad BETWEEN 1 AND 10000");
 
                             t.HasCheckConstraint("ck_lineas_orden_costo", "costo_unitario > 0");
+
+                            t.HasCheckConstraint("ck_lineas_orden_recibida", "cantidad_recibida BETWEEN 0 AND cantidad");
+                        });
+                });
+
+            modelBuilder.Entity("VisagCompras.Api.Ordenes.LineaRecepcion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Cantidad")
+                        .HasColumnType("integer")
+                        .HasColumnName("cantidad");
+
+                    b.Property<int>("LineaOrdenId")
+                        .HasColumnType("integer")
+                        .HasColumnName("linea_orden_id");
+
+                    b.Property<int>("RecepcionId")
+                        .HasColumnType("integer")
+                        .HasColumnName("recepcion_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_lineas_recepcion");
+
+                    b.HasIndex("LineaOrdenId")
+                        .HasDatabaseName("ix_lineas_recepcion_linea_orden_id");
+
+                    b.HasIndex("RecepcionId", "LineaOrdenId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_lineas_recepcion_recepcion_id_linea_orden_id");
+
+                    b.ToTable("lineas_recepcion", "compras", t =>
+                        {
+                            t.HasCheckConstraint("ck_lineas_recepcion_cantidad", "cantidad > 0");
                         });
                 });
 
@@ -162,8 +205,45 @@ namespace VisagCompras.Api.Datos.Migraciones
 
                     b.ToTable("ordenes", "compras", t =>
                         {
-                            t.HasCheckConstraint("ck_ordenes_estado", "estado IN ('borrador', 'enviada', 'recibida', 'cancelada')");
+                            t.HasCheckConstraint("ck_ordenes_estado", "estado IN ('borrador', 'enviada', 'parcial', 'recibida', 'cancelada')");
                         });
+                });
+
+            modelBuilder.Entity("VisagCompras.Api.Ordenes.Recepcion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Numero")
+                        .HasColumnType("integer")
+                        .HasColumnName("numero");
+
+                    b.Property<int>("OrdenId")
+                        .HasColumnType("integer")
+                        .HasColumnName("orden_id");
+
+                    b.Property<DateTime>("RecibidaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recibida_en");
+
+                    b.Property<string>("RecibidaPor")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("recibida_por");
+
+                    b.HasKey("Id")
+                        .HasName("pk_recepciones");
+
+                    b.HasIndex("OrdenId", "Numero")
+                        .IsUnique()
+                        .HasDatabaseName("ix_recepciones_orden_id_numero");
+
+                    b.ToTable("recepciones", "compras");
                 });
 
             modelBuilder.Entity("VisagCompras.Api.Proveedores.Proveedor", b =>
@@ -287,6 +367,25 @@ namespace VisagCompras.Api.Datos.Migraciones
                         .HasConstraintName("fk_lineas_orden_ordenes_orden_id");
                 });
 
+            modelBuilder.Entity("VisagCompras.Api.Ordenes.LineaRecepcion", b =>
+                {
+                    b.HasOne("VisagCompras.Api.Ordenes.LineaOrden", "Linea")
+                        .WithMany()
+                        .HasForeignKey("LineaOrdenId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lineas_recepcion_lineas_orden_linea_orden_id");
+
+                    b.HasOne("VisagCompras.Api.Ordenes.Recepcion", null)
+                        .WithMany("Lineas")
+                        .HasForeignKey("RecepcionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lineas_recepcion_recepciones_recepcion_id");
+
+                    b.Navigation("Linea");
+                });
+
             modelBuilder.Entity("VisagCompras.Api.Ordenes.Orden", b =>
                 {
                     b.HasOne("VisagCompras.Api.Proveedores.Proveedor", "Proveedor")
@@ -299,7 +398,24 @@ namespace VisagCompras.Api.Datos.Migraciones
                     b.Navigation("Proveedor");
                 });
 
+            modelBuilder.Entity("VisagCompras.Api.Ordenes.Recepcion", b =>
+                {
+                    b.HasOne("VisagCompras.Api.Ordenes.Orden", null)
+                        .WithMany("Recepciones")
+                        .HasForeignKey("OrdenId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_recepciones_ordenes_orden_id");
+                });
+
             modelBuilder.Entity("VisagCompras.Api.Ordenes.Orden", b =>
+                {
+                    b.Navigation("Lineas");
+
+                    b.Navigation("Recepciones");
+                });
+
+            modelBuilder.Entity("VisagCompras.Api.Ordenes.Recepcion", b =>
                 {
                     b.Navigation("Lineas");
                 });

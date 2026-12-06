@@ -22,7 +22,23 @@ public record OrdenEntrada(
     [MaxLength(100, ErrorMessage = "Una orden puede tener máximo 100 líneas.")]
     List<LineaEntrada> Lineas);
 
-public record LineaRespuesta(string ProductoId, string ProductoNombre, int? TallaId, string TallaNombre, int Cantidad, long CostoUnitario, long Subtotal);
+public record LineaRecibida(
+    [Range(1, int.MaxValue, ErrorMessage = "Indica el id de la línea.")]
+    int LineaId,
+    [Range(1, 10_000, ErrorMessage = "La cantidad recibida debe estar entre 1 y 10.000.")]
+    int Cantidad);
+
+public record RecepcionEntrada(
+    [Required(ErrorMessage = "Envía las líneas que llegaron.")]
+    [MinLength(1, ErrorMessage = "Envía al menos una línea.")]
+    [MaxLength(100, ErrorMessage = "Una entrega puede tener máximo 100 líneas.")]
+    List<LineaRecibida> Lineas);
+
+public record LineaRespuesta(int Id, string ProductoId, string ProductoNombre, int? TallaId, string TallaNombre, int Cantidad, int Recibidas, int Pendientes, long CostoUnitario, long Subtotal);
+
+public record LineaRecepcionRespuesta(int LineaId, string ProductoId, string ProductoNombre, string TallaNombre, int Cantidad);
+
+public record RecepcionRespuesta(int Numero, DateTime RecibidaEn, string RecibidaPor, int Unidades, List<LineaRecepcionRespuesta> Lineas);
 
 public record OrdenRespuesta(
     int Id,
@@ -32,8 +48,10 @@ public record OrdenRespuesta(
     EstadoOrden Estado,
     string? Notas,
     int Unidades,
+    int UnidadesRecibidas,
     long Total,
     List<LineaRespuesta> Lineas,
+    List<RecepcionRespuesta> Recepciones,
     DateTime CreadaEn,
     DateTime ActualizadaEn,
     DateTime? EnviadaEn,
@@ -46,8 +64,10 @@ public record OrdenRespuesta(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Aviso = null)
 {
     public static OrdenRespuesta Desde(Orden o) => new(
-        o.Id, o.Numero, o.ProveedorId, o.Proveedor.Nombre, o.Estado, o.Notas, o.Unidades, o.Total,
-        [.. o.Lineas.OrderBy(l => l.Id).Select(l => new LineaRespuesta(l.ProductoId, l.ProductoNombre, l.TallaId, l.TallaNombre, l.Cantidad, l.CostoUnitario, l.Subtotal))],
+        o.Id, o.Numero, o.ProveedorId, o.Proveedor.Nombre, o.Estado, o.Notas, o.Unidades, o.UnidadesRecibidas, o.Total,
+        [.. o.Lineas.OrderBy(l => l.Id).Select(l => new LineaRespuesta(l.Id, l.ProductoId, l.ProductoNombre, l.TallaId, l.TallaNombre, l.Cantidad, l.CantidadRecibida, l.Pendiente, l.CostoUnitario, l.Subtotal))],
+        [.. o.Recepciones.OrderBy(r => r.Numero).Select(r => new RecepcionRespuesta(r.Numero, r.RecibidaEn, r.RecibidaPor, r.Unidades,
+            [.. r.Lineas.OrderBy(l => l.Id).Select(l => new LineaRecepcionRespuesta(l.LineaOrdenId, l.Linea.ProductoId, l.Linea.ProductoNombre, l.Linea.TallaNombre, l.Cantidad))]))],
         o.CreadaEn, o.ActualizadaEn, o.EnviadaEn, o.RecibidaEn, o.CanceladaEn,
         o.CreadaPor, o.EnviadaPor, o.RecibidaPor, o.CanceladaPor);
 }

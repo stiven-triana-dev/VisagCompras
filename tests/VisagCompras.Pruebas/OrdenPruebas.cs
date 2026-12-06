@@ -48,14 +48,14 @@ public class OrdenPruebas
     public void Solo_se_recibe_una_orden_enviada()
     {
         var orden = Borrador(Camiseta());
-        Assert.Throws<ReglaDeNegocioException>(() => orden.Recibir(Quien, Lunes));
+        Assert.Throws<ReglaDeNegocioException>(() => orden.Recibir(null, Quien, Lunes));
 
         orden.Enviar(Quien, Lunes);
-        orden.Recibir(Quien, Lunes.AddDays(3));
+        orden.Recibir(null, Quien, Lunes.AddDays(3));
 
         Assert.Equal(EstadoOrden.Recibida, orden.Estado);
         Assert.Equal(Lunes.AddDays(3), orden.RecibidaEn);
-        Assert.Throws<ReglaDeNegocioException>(() => orden.Recibir(Quien, Lunes.AddDays(4)));
+        Assert.Throws<ReglaDeNegocioException>(() => orden.Recibir(null, Quien, Lunes.AddDays(4)));
     }
 
     [Theory]
@@ -77,7 +77,7 @@ public class OrdenPruebas
     {
         var orden = Borrador(Camiseta());
         orden.Enviar(Quien, Lunes);
-        orden.Recibir(Quien, Lunes);
+        orden.Recibir(null, Quien, Lunes);
 
         var error = Assert.Throws<ReglaDeNegocioException>(() => orden.Cancelar(Quien, Lunes));
         Assert.Equal("Una orden recibida ya sumó al inventario y no se puede cancelar.", error.Message);
@@ -105,5 +105,65 @@ public class OrdenPruebas
         Assert.Equal(104000, orden.Total);
         Assert.Equal("Llega el viernes", orden.Notas);
         Assert.Equal(Lunes.AddHours(2), orden.ActualizadaEn);
+    }
+
+    private static LineaOrden ConId(LineaOrden linea, int id)
+    {
+        typeof(LineaOrden).GetProperty(nameof(LineaOrden.Id))!.SetValue(linea, id);
+        return linea;
+    }
+
+    private static Orden EnviadaConDosLineas()
+    {
+        var orden = Borrador(ConId(Camiseta(10), 1), ConId(new LineaOrden("p050", "Medias tobilleras · Pack x3", null, "Única", 24, 6000), 2));
+        orden.Enviar(Quien, Lunes);
+        return orden;
+    }
+
+    [Fact]
+    public void Recibir_una_parte_deja_la_orden_parcial_y_la_siguiente_entrega_la_completa()
+    {
+        var orden = EnviadaConDosLineas();
+
+        var primera = orden.Recibir([(1, 6)], Quien, Lunes.AddDays(1));
+
+        Assert.Equal(EstadoOrden.Parcial, orden.Estado);
+        Assert.Null(orden.RecibidaEn);
+        Assert.Equal((1, 6), (primera.Numero, primera.Unidades));
+        Assert.Equal([4, 24], orden.Lineas.Select(l => l.Pendiente));
+
+        var segunda = orden.Recibir(null, Quien, Lunes.AddDays(2));
+
+        Assert.Equal(EstadoOrden.Recibida, orden.Estado);
+        Assert.Equal(Lunes.AddDays(2), orden.RecibidaEn);
+        Assert.Equal((2, 28), (segunda.Numero, segunda.Unidades));
+        Assert.Equal(34, orden.UnidadesRecibidas);
+    }
+
+    [Fact]
+    public void No_se_recibe_mas_de_lo_que_falta_ni_una_linea_ajena()
+    {
+        var orden = EnviadaConDosLineas();
+        orden.Recibir([(1, 10)], Quien, Lunes);
+
+        Assert.Equal("Camiseta oversize · Blanca talla M ya llegó completo.",
+            Assert.Throws<ReglaDeNegocioException>(() => orden.Recibir([(1, 1)], Quien, Lunes)).Message);
+        Assert.Equal("De Medias tobilleras · Pack x3 faltan 24 unidades; no se pueden recibir 25.",
+            Assert.Throws<ReglaDeNegocioException>(() => orden.Recibir([(2, 25)], Quien, Lunes)).Message);
+        Assert.Equal("La línea 9 no pertenece a la orden OC-0000.",
+            Assert.Throws<ReglaDeNegocioException>(() => orden.Recibir([(9, 1)], Quien, Lunes)).Message);
+        Assert.Single(orden.Recepciones);
+    }
+
+    [Fact]
+    public void Una_orden_parcial_se_puede_cancelar_y_conserva_lo_recibido()
+    {
+        var orden = EnviadaConDosLineas();
+        orden.Recibir([(2, 24)], Quien, Lunes);
+
+        orden.Cancelar(Quien, Lunes.AddDays(1));
+
+        Assert.Equal((EstadoOrden.Cancelada, 24), (orden.Estado, orden.UnidadesRecibidas));
+        Assert.Throws<ReglaDeNegocioException>(() => orden.Recibir(null, Quien, Lunes.AddDays(2)));
     }
 }

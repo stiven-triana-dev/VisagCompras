@@ -7,7 +7,7 @@ public record CuentaDemo(string Nombre, string Correo, string Rol);
 public class ModoDemo
 {
     public const string Clave = "Demo-VisagCompras-2026";
-    public const string AvisoRecepcion = "Modo demostración: la orden quedó recibida, pero no se sumó al inventario real de VisagStock.";
+    public const string AvisoRecepcion = "Modo demostración: la entrega quedó registrada, pero no se sumó al inventario real de VisagStock.";
     public static readonly CuentaDemo Administrador = new("Administrador de prueba", "admin@demo.test", Roles.Administrador);
     public static readonly CuentaDemo Comprador = new("Comprador de prueba", "comprador@demo.test", Roles.Comprador);
     public static readonly CuentaDemo[] Cuentas = [Administrador, Comprador];

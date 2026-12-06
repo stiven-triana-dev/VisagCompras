@@ -27,7 +27,7 @@ public class ComprasContexto(DbContextOptions<ComprasContexto> opciones) : DbCon
 
         modelo.Entity<Orden>(o =>
         {
-            o.ToTable("ordenes", t => t.HasCheckConstraint("ck_ordenes_estado", "estado IN ('borrador', 'enviada', 'recibida', 'cancelada')"));
+            o.ToTable("ordenes", t => t.HasCheckConstraint("ck_ordenes_estado", "estado IN ('borrador', 'enviada', 'parcial', 'recibida', 'cancelada')"));
             o.Property(x => x.Estado)
                 .HasMaxLength(10)
                 .HasConversion(estado => estado.ToString().ToLowerInvariant(), texto => Enum.Parse<EstadoOrden>(texto, true));
@@ -39,10 +39,13 @@ public class ComprasContexto(DbContextOptions<ComprasContexto> opciones) : DbCon
             o.HasOne(x => x.Proveedor).WithMany().HasForeignKey(x => x.ProveedorId).OnDelete(DeleteBehavior.Restrict);
             o.HasMany(x => x.Lineas).WithOne().HasForeignKey(l => l.OrdenId).OnDelete(DeleteBehavior.Cascade);
             o.Navigation(x => x.Lineas).UsePropertyAccessMode(PropertyAccessMode.Field);
+            o.HasMany(x => x.Recepciones).WithOne().HasForeignKey(r => r.OrdenId).OnDelete(DeleteBehavior.Cascade);
+            o.Navigation(x => x.Recepciones).UsePropertyAccessMode(PropertyAccessMode.Field);
             o.HasIndex(x => x.Estado);
             o.Ignore(x => x.Numero);
             o.Ignore(x => x.Unidades);
             o.Ignore(x => x.Total);
+            o.Ignore(x => x.UnidadesRecibidas);
         });
 
         modelo.Entity<LineaOrden>(l =>
@@ -51,6 +54,7 @@ public class ComprasContexto(DbContextOptions<ComprasContexto> opciones) : DbCon
             {
                 t.HasCheckConstraint("ck_lineas_orden_cantidad", "cantidad BETWEEN 1 AND 10000");
                 t.HasCheckConstraint("ck_lineas_orden_costo", "costo_unitario > 0");
+                t.HasCheckConstraint("ck_lineas_orden_recibida", "cantidad_recibida BETWEEN 0 AND cantidad");
             });
             l.Property(x => x.ProductoId).HasMaxLength(10);
             l.Property(x => x.ProductoNombre).HasMaxLength(120);
@@ -58,6 +62,25 @@ public class ComprasContexto(DbContextOptions<ComprasContexto> opciones) : DbCon
             l.HasIndex(x => new { x.OrdenId, x.ProductoId, x.TallaId }).IsUnique().AreNullsDistinct(false);
             l.HasIndex(x => x.ProductoId);
             l.Ignore(x => x.Subtotal);
+            l.Ignore(x => x.Pendiente);
+            l.Ignore(x => x.Descripcion);
+        });
+
+        modelo.Entity<Recepcion>(r =>
+        {
+            r.ToTable("recepciones");
+            r.Property(x => x.RecibidaPor).HasMaxLength(60);
+            r.HasIndex(x => new { x.OrdenId, x.Numero }).IsUnique();
+            r.HasMany(x => x.Lineas).WithOne().HasForeignKey(l => l.RecepcionId).OnDelete(DeleteBehavior.Cascade);
+            r.Navigation(x => x.Lineas).UsePropertyAccessMode(PropertyAccessMode.Field);
+            r.Ignore(x => x.Unidades);
+        });
+
+        modelo.Entity<LineaRecepcion>(l =>
+        {
+            l.ToTable("lineas_recepcion", t => t.HasCheckConstraint("ck_lineas_recepcion_cantidad", "cantidad > 0"));
+            l.HasOne(x => x.Linea).WithMany().HasForeignKey(x => x.LineaOrdenId).OnDelete(DeleteBehavior.Restrict);
+            l.HasIndex(x => new { x.RecepcionId, x.LineaOrdenId }).IsUnique();
         });
 
         modelo.Entity<Usuario>(u =>

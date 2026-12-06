@@ -24,21 +24,27 @@ public class CostosController(ComprasContexto db) : ControllerBase
 {
     [HttpGet("costos")]
     [EndpointSummary("Costo y margen por producto")]
-    [EndpointDescription("Solo cuenta las órdenes **recibidas**. El costo promedio pondera cada compra por sus unidades; el margen compara ese costo con el precio de venta actual en VisagShop. Si el producto no tiene precio, el margen queda vacío.")]
+    [EndpointDescription("Solo cuenta las unidades que **de verdad llegaron** (también las entregas parciales y lo recibido de una orden que luego se canceló). El costo promedio pondera cada compra por sus unidades; el margen compara ese costo con el precio de venta actual en VisagShop. Si el producto no tiene precio, el margen queda vacío.")]
     public async Task<IEnumerable<CostoProducto>> Costos([FromQuery] string? productoId)
     {
         await db.Database.OpenConnectionAsync();
         await using var comando = new NpgsqlCommand("""
+            WITH ultima AS (
+                SELECT lr.linea_orden_id, MAX(r.recibida_en) AS fecha
+                  FROM compras.lineas_recepcion lr
+                  JOIN compras.recepciones r ON r.id = lr.recepcion_id
+                 GROUP BY lr.linea_orden_id
+            )
             SELECT l.producto_id,
-                   COALESCE(p.name, (ARRAY_AGG(l.producto_nombre ORDER BY o.recibida_en DESC, l.id DESC))[1]),
-                   SUM(l.cantidad)::int,
-                   (ARRAY_AGG(l.costo_unitario ORDER BY o.recibida_en DESC, l.id DESC))[1],
-                   ROUND(SUM(l.cantidad * l.costo_unitario)::numeric / SUM(l.cantidad))::bigint,
+                   COALESCE(p.name, (ARRAY_AGG(l.producto_nombre ORDER BY u.fecha DESC, l.id DESC))[1]),
+                   SUM(l.cantidad_recibida)::int,
+                   (ARRAY_AGG(l.costo_unitario ORDER BY u.fecha DESC, l.id DESC))[1],
+                   ROUND(SUM(l.cantidad_recibida * l.costo_unitario)::numeric / SUM(l.cantidad_recibida))::bigint,
                    p.price
               FROM compras.lineas_orden l
-              JOIN compras.ordenes o ON o.id = l.orden_id
+              JOIN ultima u ON u.linea_orden_id = l.id
               LEFT JOIN public.products p ON p.id = l.producto_id
-             WHERE o.estado = 'recibida' AND ($1::varchar IS NULL OR l.producto_id = $1)
+             WHERE l.cantidad_recibida > 0 AND ($1::varchar IS NULL OR l.producto_id = $1)
              GROUP BY l.producto_id, p.name, p.price
              ORDER BY 2
             """, (NpgsqlConnection)db.Database.GetDbConnection());

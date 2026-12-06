@@ -9,7 +9,7 @@ public class InventarioVisagStock(ComprasContexto db)
 {
     private const int MinimoInicial = 2;
 
-    public async Task SumarAsync(LineaOrden linea, string motivo, string usuario)
+    public async Task SumarAsync(LineaOrden linea, int unidades, string motivo, string usuario)
     {
         await db.Database.OpenConnectionAsync();
         var conexion = (NpgsqlConnection)db.Database.GetDbConnection();
@@ -36,7 +36,7 @@ public class InventarioVisagStock(ComprasContexto db)
             actual = lector.GetInt32(1);
         }
 
-        var resultante = actual + linea.Cantidad;
+        var resultante = actual + unidades;
         await using var sumar = new NpgsqlCommand("""
             UPDATE inventario.existencias SET cantidad = $2, actualizado = NOW() WHERE id = $1;
             """, conexion);
@@ -49,7 +49,7 @@ public class InventarioVisagStock(ComprasContexto db)
             VALUES ($1, 'ingreso', NULL, $2, $2, $3, $4, $5)
             """, conexion);
         registrar.Parameters.Add(new NpgsqlParameter { Value = existenciaId });
-        registrar.Parameters.Add(new NpgsqlParameter { Value = linea.Cantidad });
+        registrar.Parameters.Add(new NpgsqlParameter { Value = unidades });
         registrar.Parameters.Add(new NpgsqlParameter { Value = resultante });
         registrar.Parameters.Add(new NpgsqlParameter { Value = motivo });
         registrar.Parameters.Add(new NpgsqlParameter { Value = usuario });

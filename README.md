@@ -40,17 +40,19 @@ Un proveedor **no se borra, se desactiva**, porque tiene órdenes de compra que 
 
 ### Órdenes de compra
 
-Una orden empieza en **borrador**, se **envía** al proveedor y se **recibe** cuando llega la mercancía; también se puede **cancelar** antes de recibirla. Solo un borrador se puede editar, solo una orden enviada se puede recibir, y una orden recibida ya no se cancela, porque ya sumó al inventario. Estas reglas viven en la clase `Orden` y no en el controlador, así las pruebo sin base de datos.
+Una orden empieza en **borrador**, se **envía** al proveedor y se **recibe** cuando llega la mercancía; también se puede **cancelar** antes de recibirla completa. Solo un borrador se puede editar, solo una orden enviada (o recibida en parte) se puede recibir, y una orden recibida completa ya no se cancela, porque ya sumó al inventario. Estas reglas viven en la clase `Orden` y no en el controlador, así las pruebo sin base de datos.
 
 Cada línea lleva producto, talla, cantidad (de 1 a 10.000) y costo unitario. El producto y la talla los busco en el catálogo real de VisagShop; si no existen o la talla no es de ese producto, la API responde `400` y dice en qué línea está el error. Los productos sin tallas quedan con la talla «Única».
 
 La orden guarda una **copia del nombre** del producto y de la talla: si mañana cambian el nombre en la tienda, la orden sigue mostrando lo que se compró. Tampoco se puede crear ni mover una orden a un proveedor desactivado (`409`), aunque ese proveedor conserva las órdenes que ya tenía.
 
-Al **recibir** una orden, cada línea entra al inventario de VisagStock como un ingreso, con el motivo `OC-0001 · Nombre del proveedor`. Todo pasa en **una sola transacción**: si una línea falla, no entra ninguna. Mientras la orden cambia de estado la bloqueo (`SELECT ... FOR UPDATE`), así que si llegan dos «recibir» al mismo tiempo, solo uno suma al inventario y el otro recibe `409`.
+El proveedor no siempre manda todo junto, así que una orden se puede **recibir en partes**. Si llegaron 8 de 12 pares, envío `{ "lineas": [{ "lineaId": 1, "cantidad": 8 }] }` y la orden queda **parcial**, con lo recibido y lo pendiente de cada línea y el historial de cada entrega (cuándo, quién y cuánto). Cuando llega lo último pasa a **recibida**. Si `recibir` va sin cuerpo, recibe todo lo que falta, como antes. No se puede recibir más de lo que falta, ni una línea de otra orden, ni la misma línea dos veces en una entrega (`409`). Si cancelo una orden parcial es porque el resto no va a llegar: lo que ya entró se queda en el inventario y en el reporte de costos.
+
+Al **recibir**, cada línea que llegó entra al inventario de VisagStock como un ingreso por la cantidad de esa entrega, con el motivo `OC-0001 · entrega 1 · Nombre del proveedor`. Todo pasa en **una sola transacción**: si una línea falla, no entra ninguna. Mientras la orden cambia de estado la bloqueo (`SELECT ... FOR UPDATE`), así que si llegan dos «recibir» al mismo tiempo, solo uno suma al inventario y el otro recibe `409`.
 
 ### Reporte de costos
 
-`GET /api/reportes/costos` me dice, por producto, cuántas unidades he recibido, el **último costo**, el **costo promedio** (ponderado por unidades), el precio de venta en VisagShop y el **margen** en pesos y en porcentaje. Solo cuenta las órdenes recibidas, y si el producto no tiene precio en la tienda, no invento un margen: lo dejo vacío.
+`GET /api/reportes/costos` me dice, por producto, cuántas unidades he recibido, el **último costo**, el **costo promedio** (ponderado por unidades), el precio de venta en VisagShop y el **margen** en pesos y en porcentaje. Solo cuenta las unidades que de verdad llegaron, también en entregas parciales, y si el producto no tiene precio en la tienda, no invento un margen: lo dejo vacío.
 
 Todos los errores llegan en español con el formato estándar `ProblemDetails`.
 
@@ -68,9 +70,9 @@ Quería que cualquiera pudiera probar la API y ver la diferencia entre los roles
 
 Las cuentas son `admin@demo.test` y `comprador@demo.test`, las dos con la clave `Demo-VisagCompras-2026`. Como una cuenta de administrador pública puede hacer de todo, le puse tres cuidados:
 
-- **El inventario real no se toca.** Al recibir una orden, esta queda recibida y cuenta en el reporte de costos, pero no suma al inventario de VisagStock, y la respuesta lo avisa. El catálogo y los precios sí se leen de VisagShop de verdad.
+- **El inventario real no se toca.** Al recibir una orden (completa o en partes), la entrega queda registrada y cuenta en el reporte de costos, pero no suma al inventario de VisagStock, y la respuesta lo avisa. El catálogo y los precios sí se leen de VisagShop de verdad.
 - **Las cuentas importantes están protegidas.** Nadie puede desactivar las cuentas de prueba ni la mía.
-- **Los datos vuelven a empezar.** Cada vez que la API arranca, borra lo que dejaron los visitantes y carga tres proveedores y cuatro órdenes de ejemplo (una en cada estado) con productos reales del catálogo.
+- **Los datos vuelven a empezar.** Cada vez que la API arranca, borra lo que dejaron los visitantes y carga tres proveedores y cinco órdenes de ejemplo (una en cada estado, incluida una recibida en parte) con productos reales del catálogo.
 
 ## Rutas
 
@@ -85,11 +87,11 @@ Las cuentas son `admin@demo.test` y `comprador@demo.test`, las dos con la clave 
 | DELETE | `/api/proveedores/{id}` | Desactivarlo |
 | POST | `/api/proveedores/{id}/reactivar` | Reactivarlo |
 | GET | `/api/ordenes?estado=&proveedorId=` | Listar las órdenes, la más nueva primero |
-| GET | `/api/ordenes/{id}` | Ver una orden con sus líneas y totales |
+| GET | `/api/ordenes/{id}` | Ver una orden con sus líneas, lo recibido, lo pendiente y sus entregas |
 | POST | `/api/ordenes` | Crear una orden en borrador |
 | PUT | `/api/ordenes/{id}` | Editar un borrador |
 | POST | `/api/ordenes/{id}/enviar` | Enviarla al proveedor |
-| POST | `/api/ordenes/{id}/recibir` | Recibir la mercancía y sumarla al inventario |
+| POST | `/api/ordenes/{id}/recibir` | Recibir todo o una parte y sumarlo al inventario |
 | POST | `/api/ordenes/{id}/cancelar` | Cancelarla |
 | GET | `/api/reportes/costos?productoId=` | Costo y margen por producto |
 | GET | `/api/usuarios` | Listar usuarios (administrador) |
@@ -169,7 +171,7 @@ psql -d mi_base -v clave='...' -v base=mi_base -f scripts/permisos.sql
 
 ## Pruebas
 
-Tiene **120 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto es lo que revisan:
+Tiene **131 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto es lo que revisan:
 
 - El dígito de verificación del NIT, con NIT reales (DIAN, Bancolombia) y con NIT mal escritos.
 - Que la URL de Neon se convierta bien en la cadena de conexión de Npgsql.
@@ -181,7 +183,8 @@ Tiene **120 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto e
 - Que al recibir, las existencias y el kárdex de VisagStock queden con el motivo y el stock resultante correctos.
 - Cinco «recibir» a la vez sobre la misma orden: solo uno suma al inventario. Quité el bloqueo a propósito para ver fallar la prueba y lo volví a poner.
 - Todo o nada: si un producto ya no existe en la tienda, la orden no se recibe y no entra ninguna línea.
-- El reporte de costos: costo promedio, último costo, margen, que solo cuente lo recibido y que no invente un margen sin precio.
+- Recibir en partes: la orden queda parcial y suma solo lo que llegó, una segunda entrega sin cuerpo la completa, recibir de más o una línea ajena o repetida da `409` sin cambiar nada, una entrega vacía da `400`, cancelar una parcial conserva lo recibido y se pueden listar las parciales.
+- El reporte de costos: costo promedio, último costo, margen, que solo cuente lo que llegó (aunque la orden quede parcial o cancelada) y que no invente un margen sin precio.
 - La sesión: entrar, ver quién soy, clave mala y correo inexistente con la misma respuesta, token falso, token vencido, usuario desactivado y el `429` al sexto intento, mientras otra conexión sí puede entrar. También que, detrás de Cloudflare, el límite siga a la persona aunque cambie el proxy o alguien falsifique `X-Forwarded-For`.
 - Los roles: el comprador crea y envía, pero recibe `403` en las nueve rutas del administrador sin que cambie nada, y quién hizo cada paso queda en la orden y en el kárdex.
 - Que ninguna ruta quede abierta: una prueba lee el documento OpenAPI y llama cada ruta sin token. Todas deben responder `401`, menos el estado y el inicio de sesión.
@@ -190,7 +193,7 @@ Tiene **120 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto e
 - La demostración: las cuentas de prueba y los datos de ejemplo con el catálogo, que al arrancar se borre lo de los visitantes y quede mi cuenta (y que se cree aunque la configure después), que recibir no toque el inventario y lo avise (y que fuera de la demostración sí lo toque), las cuentas protegidas, los tres niveles de acceso y que la documentación diga con qué cuentas entrar.
 - La documentación: marca los campos obligatorios y sus límites, las rutas salen en orden, los ejemplos de proveedor y de orden se pueden enviar tal cual, y cada ruta protegida documenta el `401` (y el `403` si es solo del administrador).
 
-Para saber si las pruebas de seguridad de verdad sirven, quité a propósito la regla que exige sesión y el permiso de «recibir»: fallaron justo las tres pruebas que tenían que fallar.
+Para saber si las pruebas de seguridad de verdad sirven, quité a propósito la regla que exige sesión y el permiso de «recibir»: fallaron justo las tres pruebas que tenían que fallar. Con las entregas parciales hice lo mismo: quité la regla que impide recibir más de lo que falta y fallaron las dos pruebas que la cuidan.
 
 Las tablas de VisagStock las creo en las pruebas con **una copia exacta de su migración real** (`Esquemas/visagstock_001_inventario.sql`), no con tablas inventadas, para que si allá cambia una columna, se note acá.
 
@@ -221,6 +224,8 @@ Las tablas de VisagStock las creo en las pruebas con **una copia exacta de su mi
 **No darle pistas a quien prueba claves.** El mismo mensaje para correo inexistente y clave mala, el mismo trabajo de cifrado en los dos casos y un límite de intentos por conexión.
 
 **Que una prueba pase no basta.** Rompí a propósito las reglas de seguridad para ver fallar las pruebas. Y la prueba manual me enseñó que, después de hacer eso, hay que compilar desde cero.
+
+**Cambiar la base sin perder lo que ya estaba.** Al agregar las entregas, las órdenes ya recibidas también necesitaban su historial. La migración las pasa a una primera entrega con todo lo que se pidió, y lo comprobé en una base aparte: creé las tablas como estaban antes, puse una orden recibida y otra enviada, apliqué la migración y revisé que solo la recibida quedara con su entrega.
 
 **Empaquetar para el servidor desde el principio.** Con Docker y GitHub Actions, lo que corre en las pruebas es lo mismo que va a correr en Render.
 
@@ -270,8 +275,11 @@ Las tablas de VisagStock las creo en las pruebas con **una copia exacta de su mi
 
 **El registro de Render decía `Cannot load library libgssapi_krb5.so.2`.** Npgsql intentaba cifrar la conexión con Kerberos y la imagen de ASP.NET no trae esa librería. No hacía daño, porque la conexión seguía por SSL, pero ensuciaba el registro. Lo apagué con `GssEncryptionMode.Disable` en la conexión que sale de `DATABASE_URL`.
 
+**Mis pruebas nuevas de recibir en partes fallaron con `400` donde esperaba `201`.** Cada orden de la prueba creaba su propio proveedor con el mismo NIT, y el segundo no se guardaba por estar repetido. El código estaba bien; la prueba no. La segunda orden ahora usa el proveedor de la primera.
+
+**Al releer mi código antes de correr las pruebas, vi que la revisión de líneas repetidas iba a fallar con las pruebas sin base.** Ahí todas las líneas tienen id 0, y yo buscaba repetidas también cuando la entrega iba sin cuerpo, así que una orden de dos líneas habría parecido repetida. Ahora solo las busco en lo que envía la persona, que es donde de verdad puede pasar.
+
 ## Lo que falta
 
 - Poder cambiar la propia clave y recuperarla por correo.
 - Tokens de renovación, para no tener que volver a entrar cada 8 horas.
-- Recibir una orden en partes.

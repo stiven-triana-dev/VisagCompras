@@ -76,4 +76,20 @@ public class CostosApiPruebas(FabricaApi fabrica) : IAsyncLifetime
         Assert.Equal("p001", Assert.Single(gorras).ProductoId);
         Assert.Equal(55.6m, gorras[0].MargenPorcentaje);
     }
+
+    [Fact]
+    public async Task Cuenta_solo_las_unidades_que_llegaron_aunque_la_orden_quede_parcial_o_cancelada()
+    {
+        var proveedor = await ProveedorAsync();
+        var id = await OrdenAsync(proveedor, "enviar", new LineaEntrada("p010", 2, 10, 24000));
+        var orden = (await cliente.GetFromJsonAsync<OrdenRespuesta>($"/api/ordenes/{id}"))!;
+        await cliente.PostAsJsonAsync($"/api/ordenes/{id}/recibir", new RecepcionEntrada([new LineaRecibida(orden.Lineas[0].Id, 6)]));
+
+        var parcial = Assert.Single((await cliente.GetFromJsonAsync<List<CostoProducto>>("/api/reportes/costos"))!);
+        await cliente.PostAsync($"/api/ordenes/{id}/cancelar", null);
+        var cancelada = Assert.Single((await cliente.GetFromJsonAsync<List<CostoProducto>>("/api/reportes/costos"))!);
+
+        Assert.Equal((6, 24000L), (parcial.UnidadesRecibidas, parcial.CostoPromedio));
+        Assert.Equal(6, cancelada.UnidadesRecibidas);
+    }
 }

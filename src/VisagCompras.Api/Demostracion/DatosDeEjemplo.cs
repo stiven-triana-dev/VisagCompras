@@ -21,7 +21,7 @@ public static class DatosDeEjemplo
     public static async Task RestablecerAsync(ComprasContexto db, CatalogoVisagShop catalogo, IPasswordHasher<Usuario> claves, ModoDemo demo, DateTime ahora)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync();
-        await db.Database.ExecuteSqlRawAsync("TRUNCATE compras.lineas_orden, compras.ordenes, compras.proveedores RESTART IDENTITY CASCADE");
+        await db.Database.ExecuteSqlRawAsync("TRUNCATE compras.lineas_recepcion, compras.recepciones, compras.lineas_orden, compras.ordenes, compras.proveedores RESTART IDENTITY CASCADE");
         await db.Usuarios.Where(u => !demo.Protegidas.Contains(u.Correo)).ExecuteDeleteAsync();
         await PrepararCuentasAsync(db, claves, ahora);
 
@@ -45,7 +45,7 @@ public static class DatosDeEjemplo
 
             var recibida = await NuevaAsync(proveedores[0], [(0, 12), (1, 8)], comprador, ahora.AddDays(-12));
             recibida.Enviar(comprador, ahora.AddDays(-11));
-            recibida.Recibir(admin, ahora.AddDays(-5));
+            recibida.Recibir(null, admin, ahora.AddDays(-5));
 
             var enviada = await NuevaAsync(proveedores[1], [(2, 10), (3, 6)], comprador, ahora.AddDays(-6));
             enviada.Enviar(comprador, ahora.AddDays(-4));
@@ -54,6 +54,11 @@ public static class DatosDeEjemplo
             cancelada.Cancelar(admin, ahora.AddDays(-8));
 
             await NuevaAsync(proveedores[2], [(4, 5)], comprador, ahora.AddDays(-1));
+
+            var parcial = await NuevaAsync(proveedores[1], [(1, 10), (3, 4)], comprador, ahora.AddDays(-7));
+            parcial.Enviar(comprador, ahora.AddDays(-6));
+            var primera = parcial.Lineas.OrderBy(l => l.Id).First();
+            parcial.Recibir([(primera.Id, Math.Max(1, primera.Cantidad - 4))], admin, ahora.AddDays(-2));
             await db.SaveChangesAsync();
         }
 

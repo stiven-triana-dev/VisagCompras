@@ -94,7 +94,7 @@ public class FabricaApi : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     public Task VaciarAsync() => EjecutarAsync($"""
-        TRUNCATE compras.lineas_orden, compras.ordenes, compras.proveedores, compras.usuarios RESTART IDENTITY CASCADE;
+        TRUNCATE compras.lineas_recepcion, compras.recepciones, compras.lineas_orden, compras.ordenes, compras.proveedores, compras.usuarios RESTART IDENTITY CASCADE;
         TRUNCATE inventario.movimientos, inventario.existencias, public.product_sizes, public.products, public.sizes RESTART IDENTITY CASCADE;
         {Catalogo}
         {Usuarios}

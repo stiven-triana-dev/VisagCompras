@@ -64,7 +64,7 @@ public class DemoApiPruebas(FabricaApi fabrica) : IAsyncLifetime
 
         var ordenes = await OrdenesAsync(admin);
         Assert.Equal(
-            [EstadoOrden.Borrador, EstadoOrden.Enviada, EstadoOrden.Recibida, EstadoOrden.Cancelada],
+            [EstadoOrden.Borrador, EstadoOrden.Enviada, EstadoOrden.Parcial, EstadoOrden.Recibida, EstadoOrden.Cancelada],
             ordenes.Select(o => o.Estado).Order());
         Assert.Equal("OC-0001", ordenes.Single(o => o.Estado == EstadoOrden.Recibida).Numero);
         Assert.All(ordenes, o => Assert.NotEmpty(o.Lineas));
@@ -96,7 +96,7 @@ public class DemoApiPruebas(FabricaApi fabrica) : IAsyncLifetime
         Assert.Equal(3, await db.Proveedores.CountAsync(p => p.Activo));
         Assert.Equal(3, await db.Proveedores.CountAsync());
         var otra = await EntrarAsync(segunda, ModoDemo.Comprador);
-        Assert.Equal(4, (await OrdenesAsync(otra)).Count);
+        Assert.Equal(5, (await OrdenesAsync(otra)).Count);
     }
 
     [Fact]
