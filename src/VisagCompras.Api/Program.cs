@@ -45,7 +45,7 @@ builder.Services.AddProblemDetails(opciones =>
         {
             contexto.ProblemDetails.Title = "Inicia sesión para continuar.";
             contexto.ProblemDetails.Detail = contexto.HttpContext.Items.ContainsKey(UsuarioActual.SesionVencida)
-                ? "Tu sesión venció. Vuelve a iniciar sesión en POST /api/sesion."
+                ? "Tu sesión venció. Pide un token nuevo en POST /api/sesion/renovar o vuelve a iniciar sesión en POST /api/sesion."
                 : "Envía tu token con el encabezado Authorization: Bearer <token>. Lo obtienes en POST /api/sesion.";
         }
         if (contexto.ProblemDetails.Status == StatusCodes.Status403Forbidden && contexto.ProblemDetails.Title == "Forbidden")
@@ -80,6 +80,9 @@ builder.Services.AddRateLimiter(opciones =>
     opciones.AddPolicy(SesionController.LimiteDeIntentos, contexto => RateLimitPartition.GetFixedWindowLimiter(
         contexto.Connection.RemoteIpAddress?.ToString() ?? "desconocida",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = SesionController.IntentosPorMinuto, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    opciones.AddPolicy(SesionController.LimiteDeCambioDeClave, contexto => RateLimitPartition.GetFixedWindowLimiter(
+        $"{contexto.User.IdUsuario()}:{contexto.User.FindFirst(UsuarioActual.SelloClaim)?.Value}",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = SesionController.IntentosPorMinuto, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     opciones.OnRejected = async (rechazo, _) =>
     {
         var espera = rechazo.Lease.TryGetMetadata(MetadataName.RetryAfter, out var tiempo) ? tiempo : TimeSpan.FromMinutes(1);
@@ -91,7 +94,7 @@ builder.Services.AddRateLimiter(opciones =>
             {
                 Status = StatusCodes.Status429TooManyRequests,
                 Title = "Demasiados intentos.",
-                Detail = "Espera un minuto antes de volver a intentar iniciar sesión.",
+                Detail = "Espera un minuto antes de volver a intentar.",
             },
         });
     };
@@ -130,7 +133,7 @@ builder.Services.AddSwaggerGen(opciones =>
     });
     string[] flujo =
     [
-        "GET api/estado", "POST api/sesion", "GET api/sesion/yo",
+        "GET api/estado", "POST api/sesion", "POST api/sesion/renovar", "POST api/sesion/cerrar", "GET api/sesion/yo", "PUT api/sesion/clave",
         "GET api/proveedores", "GET api/proveedores/{id}", "POST api/proveedores", "PUT api/proveedores/{id}",
         "DELETE api/proveedores/{id}", "POST api/proveedores/{id}/reactivar",
         "GET api/ordenes", "GET api/ordenes/{id}", "POST api/ordenes", "PUT api/ordenes/{id}",
@@ -152,7 +155,7 @@ builder.Services.AddSwaggerGen(opciones =>
             : "") + """
             Registra **a quién le compra mercancía VisagShop** y cuánto cuesta, para completar el inventario de [VisagStock](https://visagstock.onrender.com).
 
-            - Para usar la API, **inicia sesión** en `POST /api/sesion` y pega el token en el botón de autenticación. El **administrador** puede todo; el **comprador** crea, edita y envía órdenes, pero no recibe mercancía, no cancela ni cambia proveedores.
+            - Para usar la API, **inicia sesión** en `POST /api/sesion` y pega el token en el botón de autenticación. El token dura 15 minutos; con el **token de renovación** pides otro en `POST /api/sesion/renovar` sin volver a escribir la clave. Cada quien puede **cambiar su clave** en `PUT /api/sesion/clave`, y eso cierra todas sus sesiones. El **administrador** puede todo; el **comprador** crea, edita y envía órdenes, pero no recibe mercancía, no cancela ni cambia proveedores.
             - El **NIT** se valida con el dígito de verificación de la DIAN (`800197268-4`).
             - Los proveedores **no se borran, se desactivan**, para no perder el historial de compras.
             - Una **orden de compra** pasa por borrador → enviada → recibida (o cancelada). Al recibirla, cada línea entra al inventario de VisagStock como un ingreso, todo en una sola transacción.

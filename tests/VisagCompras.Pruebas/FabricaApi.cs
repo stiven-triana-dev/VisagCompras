@@ -24,15 +24,15 @@ public class FabricaApi : WebApplicationFactory<Program>, IAsyncLifetime
 
     public const string ClaveJwt = "clave-jwt-solo-para-las-pruebas-de-visagcompras";
     public const string CabeceraIp = "X-Ip-Prueba";
-    public static readonly Usuario Admin = new() { Id = 1, Nombre = "Ana Administradora", Correo = "admin@visag.test", Rol = Roles.Administrador };
-    public static readonly Usuario Comprador = new() { Id = 2, Nombre = "Carlos Comprador", Correo = "compras@visag.test", Rol = Roles.Comprador };
+    public static readonly Usuario Admin = new() { Id = 1, Nombre = "Ana Administradora", Correo = "admin@visag.test", Rol = Roles.Administrador, Sello = Guid.Parse("a1a1a1a1-0000-4000-8000-000000000001") };
+    public static readonly Usuario Comprador = new() { Id = 2, Nombre = "Carlos Comprador", Correo = "compras@visag.test", Rol = Roles.Comprador, Sello = Guid.Parse("c2c2c2c2-0000-4000-8000-000000000002") };
     public const string ClaveAdmin = "clave-admin-de-prueba";
     public const string ClaveComprador = "clave-compras-de-prueba";
 
     private static readonly string Usuarios = $"""
-        INSERT INTO compras.usuarios (nombre, correo, rol, clave_hash, activo, creado_en, actualizado_en) VALUES
-          ('{Admin.Nombre}', '{Admin.Correo}', '{Admin.Rol}', '{Hash(ClaveAdmin)}', TRUE, NOW(), NOW()),
-          ('{Comprador.Nombre}', '{Comprador.Correo}', '{Comprador.Rol}', '{Hash(ClaveComprador)}', TRUE, NOW(), NOW());
+        INSERT INTO compras.usuarios (nombre, correo, rol, clave_hash, activo, sello, creado_en, actualizado_en) VALUES
+          ('{Admin.Nombre}', '{Admin.Correo}', '{Admin.Rol}', '{Hash(ClaveAdmin)}', TRUE, '{Admin.Sello}', NOW(), NOW()),
+          ('{Comprador.Nombre}', '{Comprador.Correo}', '{Comprador.Rol}', '{Hash(ClaveComprador)}', TRUE, '{Comprador.Sello}', NOW(), NOW());
         """;
 
     private const string Catalogo = """
@@ -94,7 +94,7 @@ public class FabricaApi : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     public Task VaciarAsync() => EjecutarAsync($"""
-        TRUNCATE compras.lineas_recepcion, compras.recepciones, compras.lineas_orden, compras.ordenes, compras.proveedores, compras.usuarios RESTART IDENTITY CASCADE;
+        TRUNCATE compras.sesiones, compras.lineas_recepcion, compras.recepciones, compras.lineas_orden, compras.ordenes, compras.proveedores, compras.usuarios RESTART IDENTITY CASCADE;
         TRUNCATE inventario.movimientos, inventario.existencias, public.product_sizes, public.products, public.sizes RESTART IDENTITY CASCADE;
         {Catalogo}
         {Usuarios}

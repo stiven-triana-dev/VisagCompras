@@ -12,6 +12,7 @@ public class ComprasContexto(DbContextOptions<ComprasContexto> opciones) : DbCon
     public DbSet<Proveedor> Proveedores => Set<Proveedor>();
     public DbSet<Orden> Ordenes => Set<Orden>();
     public DbSet<Usuario> Usuarios => Set<Usuario>();
+    public DbSet<Sesion> Sesiones => Set<Sesion>();
 
     protected override void OnModelCreating(ModelBuilder modelo)
     {
@@ -90,7 +91,17 @@ public class ComprasContexto(DbContextOptions<ComprasContexto> opciones) : DbCon
             u.Property(x => x.Correo).HasMaxLength(60);
             u.Property(x => x.Rol).HasMaxLength(15);
             u.Property(x => x.ClaveHash).HasMaxLength(200);
+            u.Property(x => x.Sello).HasDefaultValueSql("gen_random_uuid()");
             u.HasIndex(x => x.Correo).IsUnique();
+        });
+        modelo.Entity<Sesion>(s =>
+        {
+            s.ToTable("sesiones");
+            s.Property(x => x.TokenHash).HasMaxLength(64);
+            s.HasIndex(x => x.TokenHash).IsUnique();
+            s.HasIndex(x => x.UsuarioId);
+            s.HasIndex(x => x.Familia);
+            s.HasOne<Usuario>().WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

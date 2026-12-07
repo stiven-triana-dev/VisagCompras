@@ -14,7 +14,8 @@ public class OpcionesJwt
     public const string Emisor = "visagcompras";
     public const string Audiencia = "visagcompras";
     public const int LargoMinimo = 32;
-    public static readonly TimeSpan Duracion = TimeSpan.FromHours(8);
+    public static readonly TimeSpan Duracion = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan DuracionRenovacion = TimeSpan.FromDays(7);
 
     public required SymmetricSecurityKey Llave { get; init; }
 
@@ -64,6 +65,7 @@ public class EmisorDeTokens(OpcionesJwt opciones, TimeProvider reloj)
                 [UsuarioActual.CorreoClaim] = usuario.Correo,
                 [UsuarioActual.NombreClaim] = usuario.Nombre,
                 [UsuarioActual.RolClaim] = usuario.Rol,
+                [UsuarioActual.SelloClaim] = usuario.Sello.ToString(),
             },
             SigningCredentials = new SigningCredentials(opciones.Llave, SecurityAlgorithms.HmacSha256),
         });
@@ -77,6 +79,7 @@ public static class UsuarioActual
     public const string CorreoClaim = "correo";
     public const string NombreClaim = "nombre";
     public const string RolClaim = "rol";
+    public const string SelloClaim = "sello";
     public const string SesionVencida = "sesion-vencida";
 
     public static int IdUsuario(this ClaimsPrincipal usuario) =>
@@ -90,8 +93,9 @@ public static class UsuarioActual
         {
             var db = contexto.HttpContext.RequestServices.GetRequiredService<ComprasContexto>();
             var id = contexto.Principal?.IdUsuario() ?? 0;
-            if (!await db.Usuarios.AsNoTracking().AnyAsync(u => u.Id == id && u.Activo))
-                contexto.Fail("El usuario ya no está activo.");
+            if (!Guid.TryParse(contexto.Principal?.FindFirstValue(SelloClaim), out var sello)
+                || !await db.Usuarios.AsNoTracking().AnyAsync(u => u.Id == id && u.Activo && u.Sello == sello))
+                contexto.Fail("La sesión ya no es válida.");
         },
         OnChallenge = contexto =>
         {
@@ -100,4 +104,11 @@ public static class UsuarioActual
             return Task.CompletedTask;
         },
     };
+}
+
+public static class TokenDeRenovacion
+{
+    public static string Nuevo() => Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(32));
+
+    public static string Hash(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 }

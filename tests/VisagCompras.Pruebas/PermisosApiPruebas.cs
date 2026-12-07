@@ -67,7 +67,7 @@ public class PermisosApiPruebas(FabricaApi fabrica) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Todas_las_rutas_piden_sesion_menos_el_estado_y_el_inicio_de_sesion()
+    public async Task Todas_las_rutas_piden_sesion_menos_el_estado_y_las_de_entrar_renovar_y_cerrar()
     {
         var documento = await admin.GetFromJsonAsync<JsonElement>("/swagger/v1/swagger.json");
         var anonimo = fabrica.ClienteSinSesion();
@@ -89,7 +89,7 @@ public class PermisosApiPruebas(FabricaApi fabrica) : IAsyncLifetime
             }
         }
 
-        Assert.Equal(["GET /api/estado", "POST /api/sesion"], publicas);
+        Assert.Equal(["GET /api/estado", "POST /api/sesion", "POST /api/sesion/renovar", "POST /api/sesion/cerrar"], publicas);
         var recibir = documento.GetProperty("paths").GetProperty("/api/ordenes/{id}/recibir").GetProperty("post");
         Assert.True(recibir.GetProperty("responses").TryGetProperty("403", out _));
         Assert.EndsWith("**Solo para el rol administrador.**", recibir.GetProperty("description").GetString());

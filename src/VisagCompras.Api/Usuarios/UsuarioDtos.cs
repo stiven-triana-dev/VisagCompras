@@ -38,4 +38,24 @@ public record UsuarioRespuesta(int Id, string Nombre, string Correo, string Rol,
     public static UsuarioRespuesta Desde(Usuario u) => new(u.Id, u.Nombre, u.Correo, u.Rol, u.Activo, u.CreadoEn);
 }
 
-public record SesionRespuesta(string Token, DateTime VenceEn, UsuarioRespuesta Usuario);
+public record SesionRespuesta(string Token, DateTime VenceEn, string TokenRenovacion, DateTime RenovacionVenceEn, UsuarioRespuesta Usuario);
+
+public record RenovacionEntrada(
+    [Required(ErrorMessage = "Envía el token de renovación.")]
+    [StringLength(100, ErrorMessage = "El token de renovación no es válido.")]
+    string TokenRenovacion);
+
+public record CambioDeClave(
+    [Required(ErrorMessage = "Escribe tu clave actual.")]
+    [StringLength(200, ErrorMessage = "La clave no puede pasar de 200 caracteres.")]
+    string ClaveActual,
+    [Required(ErrorMessage = "Escribe la clave nueva.")]
+    [StringLength(200, MinimumLength = 10, ErrorMessage = "La clave nueva debe tener entre 10 y 200 caracteres.")]
+    string ClaveNueva) : IValidatableObject
+{
+    public IEnumerable<ValidationResult> Validate(ValidationContext contexto)
+    {
+        if (ClaveNueva == ClaveActual)
+            yield return new ValidationResult("La clave nueva debe ser distinta de la actual.", [nameof(ClaveNueva)]);
+    }
+}

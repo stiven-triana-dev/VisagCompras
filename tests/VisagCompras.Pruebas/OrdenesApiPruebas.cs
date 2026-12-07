@@ -287,7 +287,7 @@ public class OrdenesApiPruebas(FabricaApi fabrica) : IAsyncLifetime
         var documento = await cliente.GetFromJsonAsync<JsonElement>("/swagger/v1/swagger.json");
 
         Assert.Equal(
-            ["/api/estado", "/api/sesion", "/api/sesion/yo", "/api/proveedores", "/api/proveedores/{id}", "/api/proveedores/{id}/reactivar",
+            ["/api/estado", "/api/sesion", "/api/sesion/renovar", "/api/sesion/cerrar", "/api/sesion/yo", "/api/sesion/clave", "/api/proveedores", "/api/proveedores/{id}", "/api/proveedores/{id}/reactivar",
              "/api/ordenes", "/api/ordenes/{id}", "/api/ordenes/{id}/enviar", "/api/ordenes/{id}/recibir", "/api/ordenes/{id}/cancelar",
              "/api/reportes/costos", "/api/usuarios", "/api/usuarios/{id}", "/api/usuarios/{id}/reactivar"],
             documento.GetProperty("paths").EnumerateObject().Select(p => p.Name));

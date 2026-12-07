@@ -70,7 +70,7 @@ public class UsuariosController(ComprasContexto db, IPasswordHasher<Usuario> cla
 
     [HttpDelete("{id:int}")]
     [EndpointSummary("Desactivar un usuario")]
-    [EndpointDescription("El usuario no se borra, porque su correo queda en las órdenes y en el kárdex. Desde ese momento no puede entrar y su token deja de servir. No puedes desactivar tu propia cuenta.")]
+    [EndpointDescription("El usuario no se borra, porque su correo queda en las órdenes y en el kárdex. Desde ese momento no puede entrar, su token deja de servir y sus sesiones se cierran. No puedes desactivar tu propia cuenta.")]
     [ProducesResponseType<UsuarioRespuesta>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -93,9 +93,14 @@ public class UsuariosController(ComprasContexto db, IPasswordHasher<Usuario> cla
     {
         var usuario = await db.Usuarios.FirstOrDefaultAsync(u => u.Id == id);
         if (usuario is null) return NoEncontrado(id);
+        var ahora = reloj.GetUtcNow().UtcDateTime;
         usuario.Activo = activo;
-        usuario.ActualizadoEn = reloj.GetUtcNow().UtcDateTime;
+        usuario.ActualizadoEn = ahora;
         await db.SaveChangesAsync();
+        if (!activo)
+            await db.Sesiones
+                .Where(s => s.UsuarioId == id && s.CerradaEn == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.CerradaEn, ahora));
         return UsuarioRespuesta.Desde(usuario);
     }
 

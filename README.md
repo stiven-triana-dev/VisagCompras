@@ -10,7 +10,7 @@ Mi tienda VisagShop le compra mercancía a varios proveedores. En [VisagStock](h
 
 ### Quién puede hacer qué
 
-Para usar la API hay que iniciar sesión en `POST /api/sesion` con correo y clave. La respuesta trae un **token JWT** que dura 8 horas y que se manda en cada petición con el encabezado `Authorization: Bearer <token>`. Las únicas rutas que no lo piden son `GET /api/estado` y el inicio de sesión. Preferí cerrar todo por defecto y abrir solo lo público, así una ruta nueva nunca queda abierta por olvido.
+Para usar la API hay que iniciar sesión en `POST /api/sesion` con correo y clave. La respuesta trae dos tokens: un **token de acceso** (JWT) que dura 15 minutos y se manda en cada petición con el encabezado `Authorization: Bearer <token>`, y un **token de renovación** que dura 7 días y sirve para pedir otro token de acceso en `POST /api/sesion/renovar` sin volver a escribir la clave. Las únicas rutas que no piden token son `GET /api/estado` y las de entrar, renovar y cerrar sesión. Preferí cerrar todo por defecto y abrir solo lo público, así una ruta nueva nunca queda abierta por olvido.
 
 Hay dos roles. El comprador se encarga de las órdenes del día a día; lo que toca el inventario, los proveedores o los usuarios queda para el administrador:
 
@@ -21,13 +21,16 @@ Hay dos roles. El comprador se encarga de las órdenes del día a día; lo que t
 | Recibir y cancelar órdenes (tocan el inventario) | ✓ | |
 | Crear, editar, desactivar y reactivar proveedores | ✓ | |
 | Crear, desactivar y reactivar usuarios | ✓ | |
+| Cambiar su propia clave | ✓ | ✓ |
 
 En el inicio de sesión cuidé varias cosas:
 
 - Las claves se guardan cifradas, nunca en texto plano.
 - Si el correo no existe o la clave está mal, la respuesta es la misma, para no revelar qué correos están registrados.
 - Desde una misma conexión se permiten **5 intentos por minuto** (cuentan los buenos y los malos). El sexto recibe `429` con `Retry-After`.
-- Si desactivo a un usuario, ya no puede entrar y su token deja de servir en ese momento, aunque no haya vencido.
+- Si desactivo a un usuario, ya no puede entrar, su token deja de servir en ese momento aunque no haya vencido y sus sesiones se cierran.
+- Cada token de renovación sirve **una sola vez**: al usarlo llega un par nuevo. Si alguien presenta uno que ya se usó, se cierra toda esa sesión, porque significa que alguien lo copió. En la base solo guardo su huella SHA-256, nunca el token.
+- Cada quien puede **cambiar su clave** en `PUT /api/sesion/clave`, escribiendo antes la actual (5 intentos por minuto). Al cambiarla se cierran todas sus sesiones, también los tokens de acceso que ya tenía, y la respuesta trae una sesión nueva para seguir trabajando.
 - Sin token la API responde `401`, y si el rol no alcanza, `403`. Los dos mensajes están en español, y si el token venció, lo dice.
 
 Cada orden guarda **quién la creó, la envió, la recibió o la canceló**, y en el kárdex de VisagStock queda el correo de quien recibió la mercancía. El primer administrador se crea solo al arrancar, con las variables `ADMIN_CORREO` y `ADMIN_CLAVE`, si todavía no hay usuarios; a los demás los crea un administrador desde la API.
@@ -78,8 +81,11 @@ Las cuentas son `admin@demo.test` y `comprador@demo.test`, las dos con la clave 
 
 | Método | Ruta | Qué hace |
 | --- | --- | --- |
-| POST | `/api/sesion` | Iniciar sesión y recibir el token |
+| POST | `/api/sesion` | Iniciar sesión y recibir los tokens |
+| POST | `/api/sesion/renovar` | Cambiar el token de renovación por un par nuevo |
+| POST | `/api/sesion/cerrar` | Cerrar la sesión |
 | GET | `/api/sesion/yo` | Ver quién inició sesión |
+| PUT | `/api/sesion/clave` | Cambiar mi clave |
 | GET | `/api/proveedores?buscar=&incluirInactivos=false` | Listar y buscar por nombre o NIT |
 | GET | `/api/proveedores/{id}` | Ver un proveedor |
 | POST | `/api/proveedores` | Crear un proveedor |
@@ -171,7 +177,7 @@ psql -d mi_base -v clave='...' -v base=mi_base -f scripts/permisos.sql
 
 ## Pruebas
 
-Tiene **131 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto es lo que revisan:
+Tiene **146 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto es lo que revisan:
 
 - El dígito de verificación del NIT, con NIT reales (DIAN, Bancolombia) y con NIT mal escritos.
 - Que la URL de Neon se convierta bien en la cadena de conexión de Npgsql.
@@ -187,13 +193,15 @@ Tiene **131 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto e
 - El reporte de costos: costo promedio, último costo, margen, que solo cuente lo que llegó (aunque la orden quede parcial o cancelada) y que no invente un margen sin precio.
 - La sesión: entrar, ver quién soy, clave mala y correo inexistente con la misma respuesta, token falso, token vencido, usuario desactivado y el `429` al sexto intento, mientras otra conexión sí puede entrar. También que, detrás de Cloudflare, el límite siga a la persona aunque cambie el proxy o alguien falsifique `X-Forwarded-For`.
 - Los roles: el comprador crea y envía, pero recibe `403` en las nueve rutas del administrador sin que cambie nada, y quién hizo cada paso queda en la orden y en el kárdex.
-- Que ninguna ruta quede abierta: una prueba lee el documento OpenAPI y llama cada ruta sin token. Todas deben responder `401`, menos el estado y el inicio de sesión.
+- Que ninguna ruta quede abierta: una prueba lee el documento OpenAPI y llama cada ruta sin token. Todas deben responder `401`, menos el estado y las de entrar, renovar y cerrar sesión.
 - Los usuarios: crear, correo repetido aunque cambien las mayúsculas, validaciones, la clave guardada cifrada, no poder desactivarse a sí mismo, reactivar y el primer administrador.
+- La renovación: el par nuevo sirve y en la base solo queda la huella, reusar un token cierra toda la sesión, dos renovaciones a la vez con el mismo token dejan pasar solo una, un token vencido o inventado no sirve, cerrar sesión impide renovar, desactivar a alguien cierra sus sesiones aunque luego lo reactiven, al entrar se borran las sesiones vencidas y un token de acceso de los de antes, sin sello, ya no sirve.
+- El cambio de clave: cierra todas las sesiones (las de otro dispositivo también) y entrega una nueva, la clave vieja ya no entra, la clave actual mala da `400` sin cambiar nada, la nueva corta o igual a la actual da `400`, sin sesión da `401` y el sexto intento en un minuto da `429`. En la demostración, las cuentas de prueba no pueden cambiar su clave y un visitante sí.
 - Que en producción la API no arranque sin clave para los tokens ni con una corta.
 - La demostración: las cuentas de prueba y los datos de ejemplo con el catálogo, que al arrancar se borre lo de los visitantes y quede mi cuenta (y que se cree aunque la configure después), que recibir no toque el inventario y lo avise (y que fuera de la demostración sí lo toque), las cuentas protegidas, los tres niveles de acceso y que la documentación diga con qué cuentas entrar.
 - La documentación: marca los campos obligatorios y sus límites, las rutas salen en orden, los ejemplos de proveedor y de orden se pueden enviar tal cual, y cada ruta protegida documenta el `401` (y el `403` si es solo del administrador).
 
-Para saber si las pruebas de seguridad de verdad sirven, quité a propósito la regla que exige sesión y el permiso de «recibir»: fallaron justo las tres pruebas que tenían que fallar. Con las entregas parciales hice lo mismo: quité la regla que impide recibir más de lo que falta y fallaron las dos pruebas que la cuidan.
+Para saber si las pruebas de seguridad de verdad sirven, quité a propósito la regla que exige sesión y el permiso de «recibir»: fallaron justo las tres pruebas que tenían que fallar. Con las entregas parciales hice lo mismo: quité la regla que impide recibir más de lo que falta y fallaron las dos pruebas que la cuidan. Y con las sesiones: quité la comparación del sello y el cierre de la sesión al reusar un token, y fallaron justo las dos pruebas que cuidan esas reglas.
 
 Las tablas de VisagStock las creo en las pruebas con **una copia exacta de su migración real** (`Esquemas/visagstock_001_inventario.sql`), no con tablas inventadas, para que si allá cambia una columna, se note acá.
 
@@ -226,6 +234,10 @@ Las tablas de VisagStock las creo en las pruebas con **una copia exacta de su mi
 **Que una prueba pase no basta.** Rompí a propósito las reglas de seguridad para ver fallar las pruebas. Y la prueba manual me enseñó que, después de hacer eso, hay que compilar desde cero.
 
 **Cambiar la base sin perder lo que ya estaba.** Al agregar las entregas, las órdenes ya recibidas también necesitaban su historial. La migración las pasa a una primera entrega con todo lo que se pidió, y lo comprobé en una base aparte: creé las tablas como estaban antes, puse una orden recibida y otra enviada, apliqué la migración y revisé que solo la recibida quedara con su entrega.
+
+**Tokens cortos y uno largo que se gasta.** Un token de acceso de 8 horas, si se lo roban, sirve 8 horas. Ahora dura 15 minutos y el de renovación se cambia cada vez que se usa, así que una copia robada se descubre en cuanto la usan dos personas. Guardo solo la huella SHA-256 del token: si alguien lee la base, no puede usar lo que encuentra.
+
+**Cerrar sesiones sin guardar cada token.** Los JWT no se pueden «borrar», pero la API ya consultaba al usuario en cada petición para ver si seguía activo. Le agregué un **sello** que cambia con la clave y va dentro del token: si no coincide, el token deja de servir. Con eso cerré todas las sesiones de una persona sin una consulta más.
 
 **Empaquetar para el servidor desde el principio.** Con Docker y GitHub Actions, lo que corre en las pruebas es lo mismo que va a correr en Render.
 
@@ -279,7 +291,8 @@ Las tablas de VisagStock las creo en las pruebas con **una copia exacta de su mi
 
 **Al releer mi código antes de correr las pruebas, vi que la revisión de líneas repetidas iba a fallar con las pruebas sin base.** Ahí todas las líneas tienen id 0, y yo buscaba repetidas también cuando la entrega iba sin cuerpo, así que una orden de dos líneas habría parecido repetida. Ahora solo las busco en lo que envía la persona, que es donde de verdad puede pasar.
 
-## Lo que falta
+**Al conectar el sello, las pruebas que ya existían iban a dejar de entrar.** Esas pruebas firman su token con un usuario fijo escrito en el código, sin pasar por la base, y ahora el token debe llevar el mismo sello que el usuario tiene guardado. Les puse un sello fijo a los dos usuarios de prueba y lo guardo igual en la base al prepararla.
 
-- Poder cambiar la propia clave y recuperarla por correo.
-- Tokens de renovación, para no tener que volver a entrar cada 8 horas.
+**Si el límite de cambio de clave contaba por conexión, las pruebas se iban a bloquear entre ellas.** Las pruebas que usan un token no mandan IP, así que todas habrían caído en la misma conexión «desconocida» y el sexto intento de cualquiera habría dado `429`. Además, quien adivina una clave con un token robado ataca una cuenta, no una conexión. Por eso ese límite cuenta por cuenta (su id y su sello), y cada prueba usa un usuario recién creado.
+
+**Dos pruebas viejas fallaron al agregar las rutas nuevas.** Una revisa que solo el estado y el inicio de sesión estén abiertos, y la otra el orden de las rutas en `/docs`. No era un error: renovar y cerrar sesión son públicas a propósito, porque se usan justo cuando el token de acceso ya venció. Actualicé las dos listas.

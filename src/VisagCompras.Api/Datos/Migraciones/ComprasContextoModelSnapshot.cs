@@ -299,6 +299,61 @@ namespace VisagCompras.Api.Datos.Migraciones
                     b.ToTable("proveedores", "compras");
                 });
 
+            modelBuilder.Entity("VisagCompras.Api.Usuarios.Sesion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime?>("CerradaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cerrada_en");
+
+                    b.Property<DateTime>("CreadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creada_en");
+
+                    b.Property<Guid>("Familia")
+                        .HasColumnType("uuid")
+                        .HasColumnName("familia");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<DateTime?>("UsadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("usada_en");
+
+                    b.Property<int>("UsuarioId")
+                        .HasColumnType("integer")
+                        .HasColumnName("usuario_id");
+
+                    b.Property<DateTime>("VenceEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("vence_en");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sesiones");
+
+                    b.HasIndex("Familia")
+                        .HasDatabaseName("ix_sesiones_familia");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sesiones_token_hash");
+
+                    b.HasIndex("UsuarioId")
+                        .HasDatabaseName("ix_sesiones_usuario_id");
+
+                    b.ToTable("sesiones", "compras");
+                });
+
             modelBuilder.Entity("VisagCompras.Api.Usuarios.Usuario", b =>
                 {
                     b.Property<int>("Id")
@@ -343,6 +398,12 @@ namespace VisagCompras.Api.Datos.Migraciones
                         .HasMaxLength(15)
                         .HasColumnType("character varying(15)")
                         .HasColumnName("rol");
+
+                    b.Property<Guid>("Sello")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("sello")
+                        .HasDefaultValueSql("gen_random_uuid()");
 
                     b.HasKey("Id")
                         .HasName("pk_usuarios");
@@ -406,6 +467,16 @@ namespace VisagCompras.Api.Datos.Migraciones
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_recepciones_ordenes_orden_id");
+                });
+
+            modelBuilder.Entity("VisagCompras.Api.Usuarios.Sesion", b =>
+                {
+                    b.HasOne("VisagCompras.Api.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_sesiones_usuarios_usuario_id");
                 });
 
             modelBuilder.Entity("VisagCompras.Api.Ordenes.Orden", b =>

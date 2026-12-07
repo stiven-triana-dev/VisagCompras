@@ -11,6 +11,7 @@ ALTER TABLE IF EXISTS compras.lineas_orden OWNER TO visagcompras_app;
 ALTER TABLE IF EXISTS compras.usuarios OWNER TO visagcompras_app;
 ALTER TABLE IF EXISTS compras.recepciones OWNER TO visagcompras_app;
 ALTER TABLE IF EXISTS compras.lineas_recepcion OWNER TO visagcompras_app;
+ALTER TABLE IF EXISTS compras.sesiones OWNER TO visagcompras_app;
 ALTER TABLE IF EXISTS compras."__historial_migraciones" OWNER TO visagcompras_app;
 
 GRANT USAGE ON SCHEMA public TO visagcompras_app;

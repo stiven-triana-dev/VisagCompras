@@ -47,7 +47,9 @@ public class SesionApiPruebas(FabricaApi fabrica) : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.OK, respuesta.StatusCode);
         var sesion = (await respuesta.Content.ReadFromJsonAsync<SesionRespuesta>())!;
-        Assert.InRange(sesion.VenceEn - DateTime.UtcNow, TimeSpan.FromHours(7.9), TimeSpan.FromHours(8));
+        Assert.InRange(sesion.VenceEn - DateTime.UtcNow, TimeSpan.FromMinutes(14.5), TimeSpan.FromMinutes(15));
+        Assert.InRange(sesion.RenovacionVenceEn - DateTime.UtcNow, TimeSpan.FromDays(6.99), TimeSpan.FromDays(7));
+        Assert.Equal(43, sesion.TokenRenovacion.Length);
         Assert.Equal((FabricaApi.Admin.Correo, Roles.Administrador), (sesion.Usuario.Correo, sesion.Usuario.Rol));
 
         var yo = await fabrica.ClienteConToken(sesion.Token).GetFromJsonAsync<UsuarioRespuesta>("/api/sesion/yo");

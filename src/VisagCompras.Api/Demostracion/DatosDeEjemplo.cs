@@ -21,7 +21,7 @@ public static class DatosDeEjemplo
     public static async Task RestablecerAsync(ComprasContexto db, CatalogoVisagShop catalogo, IPasswordHasher<Usuario> claves, ModoDemo demo, DateTime ahora)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync();
-        await db.Database.ExecuteSqlRawAsync("TRUNCATE compras.lineas_recepcion, compras.recepciones, compras.lineas_orden, compras.ordenes, compras.proveedores RESTART IDENTITY CASCADE");
+        await db.Database.ExecuteSqlRawAsync("TRUNCATE compras.sesiones, compras.lineas_recepcion, compras.recepciones, compras.lineas_orden, compras.ordenes, compras.proveedores RESTART IDENTITY CASCADE");
         await db.Usuarios.Where(u => !demo.Protegidas.Contains(u.Correo)).ExecuteDeleteAsync();
         await PrepararCuentasAsync(db, claves, ahora);
 

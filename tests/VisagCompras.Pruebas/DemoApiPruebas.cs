@@ -179,6 +179,26 @@ public class DemoApiPruebas(FabricaApi fabrica) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task En_la_demo_las_cuentas_de_prueba_no_cambian_su_clave_pero_un_visitante_si()
+    {
+        var demo = ArrancarDemo();
+        var admin = await EntrarAsync(demo, ModoDemo.Administrador);
+
+        var protegida = await admin.PutAsJsonAsync("/api/sesion/clave", new CambioDeClave(ModoDemo.Clave, "otra-clave-para-la-demo"));
+
+        Assert.Equal(HttpStatusCode.Conflict, protegida.StatusCode);
+        Assert.Equal("Cuenta protegida", (await protegida.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/sesion/yo")).StatusCode);
+
+        await admin.PostAsJsonAsync("/api/usuarios", new UsuarioEntrada("Visitante Curioso", "visita@demo.test", Roles.Comprador, "una-clave-larga-123"));
+        var visitante = demo.CreateClient();
+        visitante.DefaultRequestHeaders.Add(FabricaApi.CabeceraIp, $"10.77.1.{Interlocked.Increment(ref ultimaIp) % 250 + 1}");
+        var sesion = (await (await visitante.PostAsJsonAsync("/api/sesion", new InicioSesion("visita@demo.test", "una-clave-larga-123"))).Content.ReadFromJsonAsync<SesionRespuesta>())!;
+        visitante.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", sesion.Token);
+        Assert.Equal(HttpStatusCode.OK, (await visitante.PutAsJsonAsync("/api/sesion/clave", new CambioDeClave("una-clave-larga-123", "la-clave-del-visitante"))).StatusCode);
+    }
+
+    [Fact]
     public async Task En_la_demo_se_ven_las_diferencias_entre_sin_cuenta_comprador_y_administrador()
     {
         var demo = ArrancarDemo();

@@ -14,8 +14,21 @@ public class Usuario
     public required string Rol { get; set; }
     public string ClaveHash { get; set; } = "";
     public bool Activo { get; set; } = true;
+    public Guid Sello { get; set; } = Guid.NewGuid();
     public DateTime CreadoEn { get; set; }
     public DateTime ActualizadoEn { get; set; }
 
     public static string NormalizarCorreo(string correo) => correo.Trim().ToLowerInvariant();
+}
+
+public class Sesion
+{
+    public long Id { get; set; }
+    public int UsuarioId { get; set; }
+    public Guid Familia { get; set; }
+    public required string TokenHash { get; set; }
+    public DateTime CreadaEn { get; set; }
+    public DateTime VenceEn { get; set; }
+    public DateTime? UsadaEn { get; set; }
+    public DateTime? CerradaEn { get; set; }
 }
