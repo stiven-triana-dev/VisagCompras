@@ -36,7 +36,17 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet restore
       - run: dotnet build --no-restore -c Release
-      - run: dotnet test --no-build -c Release
+      - name: Pruebas con cobertura de código
+        run: dotnet test --no-build -c Release --collect:"XPlat Code Coverage" --settings tests/cobertura.runsettings --results-directory cobertura
+      - name: Resumen de cobertura
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import glob, xml.etree.ElementTree as ET
+          raiz = ET.parse(glob.glob('cobertura/**/coverage.cobertura.xml', recursive=True)[0]).getroot()
+          print('### Cobertura de código')
+          print(f"- Líneas: {100 * float(raiz.get('line-rate')):.1f} %")
+          print(f"- Ramas: {100 * float(raiz.get('branch-rate')):.1f} %")
+          PY
 
   docker:
     needs: pruebas
