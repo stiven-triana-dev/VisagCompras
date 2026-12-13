@@ -1,6 +1,7 @@
 # VisagCompras
 
 [![Pruebas](https://github.com/stiven-triana-dev/VisagCompras/actions/workflows/pruebas.yml/badge.svg)](https://github.com/stiven-triana-dev/VisagCompras/actions/workflows/pruebas.yml)
+![Cobertura 99 %](https://img.shields.io/badge/cobertura-99%25-brightgreen)
 
 Mi tienda VisagShop le compra mercancía a varios proveedores. En [VisagStock](https://github.com/stiven-triana-dev/VisagStock) ya llevaba el inventario, pero solo sabía cuántas unidades entraban, no a quién se las compré ni cuánto me costaron. VisagCompras es la API que llena ese hueco: guarda los proveedores, las órdenes de compra y el costo de cada producto. La hice en **C# con ASP.NET Core (.NET 10)**.
 
@@ -109,6 +110,21 @@ Las cuentas son `admin@demo.test` y `comprador@demo.test`, las dos con la clave 
 
 La documentación interactiva está en `/docs`, con los colores de VisagShop en modo claro y oscuro. Ordené las rutas en el orden en que se usan: primero el proveedor, luego la orden de principio a fin y después el reporte. Desde ahí se puede probar cada ruta y copiar el ejemplo en C#. Para las rutas protegidas, primero inicias sesión y pegas el token en el recuadro de autenticación; cada ruta avisa si es solo para el administrador.
 
+## Arquitectura
+
+```mermaid
+flowchart LR
+    C["Cliente de la API<br/>Scalar en /docs, Postman"] -->|JWT en el encabezado| A["ASP.NET Core .NET 10<br/>controladores, roles, límite de intentos"]
+    A -->|Entity Framework Core| CO[("esquema compras<br/>proveedores, órdenes, usuarios")]
+    A -->|Npgsql directo, misma transacción| VS[("esquema inventario<br/>tablas de VisagStock")]
+    subgraph Neon["PostgreSQL en Neon"]
+        CO
+        VS
+    end
+    GH["GitHub Actions<br/>146 pruebas, cobertura y Docker"] -.-> R["Render<br/>contenedor Docker"]
+    R -.-> A
+```
+
 ## Tecnologías y por qué las elegí
 
 **La API.** La hice en **.NET 10 con ASP.NET Core** porque es la versión con soporte largo (hasta 2028) y porque muchas ofertas de backend en Colombia piden .NET. Las rutas están en **controladores** (`[ApiController]`), que es la forma más usada en las empresas y además validan la entrada solos.
@@ -123,7 +139,7 @@ Las claves las cifro con el **`PasswordHasher`** que ya trae ASP.NET Core. Usa P
 
 **La documentación.** **Swashbuckle** lee los controladores y arma el documento OpenAPI, y **Scalar** lo muestra en `/docs`. Elegí Scalar porque se ve más claro que Swagger, trae ejemplos en C# y le pude poner los colores de VisagShop con CSS.
 
-**Las pruebas.** Las escribí con **xUnit y WebApplicationFactory**, que levantan la API de verdad en memoria y la prueban contra un PostgreSQL real, no contra uno simulado. **GitHub Actions**, que es gratis en repositorios públicos, las corre en cada push.
+**Las pruebas.** Las escribí con **xUnit y WebApplicationFactory**, que levantan la API de verdad en memoria y la prueban contra un PostgreSQL real, no contra uno simulado. **GitHub Actions**, que es gratis en repositorios públicos, las corre en cada push. La cobertura la mide **coverlet**, que ya viene con la plantilla de pruebas de .NET.
 
 **El despliegue.** Empaqueté la API con **Docker** para que Render la pueda correr tal cual. La imagen se arma en dos pasos: primero se compila con el SDK y después se copia a la imagen liviana de ASP.NET, donde la API corre con un usuario sin privilegios, no como `root`. GitHub Actions construye esa imagen en cada push y revisa que el contenedor arranque, cree el primer administrador y pida sesión.
 
@@ -202,6 +218,8 @@ Tiene **146 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto e
 - La documentación: marca los campos obligatorios y sus límites, las rutas salen en orden, los ejemplos de proveedor y de orden se pueden enviar tal cual, y cada ruta protegida documenta el `401` (y el `403` si es solo del administrador).
 
 Para saber si las pruebas de seguridad de verdad sirven, quité a propósito la regla que exige sesión y el permiso de «recibir»: fallaron justo las tres pruebas que tenían que fallar. Con las entregas parciales hice lo mismo: quité la regla que impide recibir más de lo que falta y fallaron las dos pruebas que la cuidan. Y con las sesiones: quité la comparación del sello y el cierre de la sesión al reusar un token, y fallaron justo las dos pruebas que cuidan esas reglas.
+
+**Cobertura (medida con coverlet en GitHub Actions el 12 de diciembre de 2026): 99,5 % de las líneas (570 de 573) y 92,8 % de las ramas** de la API, sin contar las migraciones que genera Entity Framework. Es alta porque casi todas las pruebas llaman la API de verdad por HTTP. Si baja de 98 % en líneas o de 90 % en ramas, el CI falla.
 
 Las tablas de VisagStock las creo en las pruebas con **una copia exacta de su migración real** (`Esquemas/visagstock_001_inventario.sql`), no con tablas inventadas, para que si allá cambia una columna, se note acá.
 

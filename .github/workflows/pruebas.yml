@@ -49,6 +49,8 @@ jobs:
           print(f"- Líneas medidas: {raiz.get('lines-covered')} de {raiz.get('lines-valid')}")
           for paquete in raiz.iter('package'):
               print(f"- Ensamblado {paquete.get('name')}: {sum(1 for _ in paquete.iter('class'))} clases")
+          if float(raiz.get('line-rate')) < 0.98 or float(raiz.get('branch-rate')) < 0.90:
+              raise SystemExit('La cobertura bajó del mínimo: 98 % de líneas y 90 % de ramas.')
           PY
 
   docker:
