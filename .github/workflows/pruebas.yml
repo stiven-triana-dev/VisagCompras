@@ -46,6 +46,9 @@ jobs:
           print('### Cobertura de código')
           print(f"- Líneas: {100 * float(raiz.get('line-rate')):.1f} %")
           print(f"- Ramas: {100 * float(raiz.get('branch-rate')):.1f} %")
+          print(f"- Líneas medidas: {raiz.get('lines-covered')} de {raiz.get('lines-valid')}")
+          for paquete in raiz.iter('package'):
+              print(f"- Ensamblado {paquete.get('name')}: {sum(1 for _ in paquete.iter('class'))} clases")
           PY
 
   docker:
