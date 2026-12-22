@@ -6,7 +6,7 @@ public static partial class Nit
 {
     private static readonly int[] Pesos = [3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71];
 
-    [GeneratedRegex(@"^(\d{1,3}(\.\d{3})*|\d+)-(\d)$")]
+    [GeneratedRegex(@"^([0-9]{1,3}(\.[0-9]{3})*|[0-9]+)-([0-9])$")]
     private static partial Regex Formato();
 
     public static int DigitoDeVerificacion(string numero)

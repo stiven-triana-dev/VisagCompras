@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using VisagCompras.Api.Datos;
+
 namespace VisagCompras.Api.Usuarios;
 
 public static class Roles
@@ -17,6 +20,9 @@ public class Usuario
     public Guid Sello { get; set; } = Guid.NewGuid();
     public DateTime CreadoEn { get; set; }
     public DateTime ActualizadoEn { get; set; }
+
+    public static Task BloquearAsync(ComprasContexto db, int id) =>
+        db.Database.ExecuteSqlAsync($"SELECT 1 FROM compras.usuarios WHERE id = {id} FOR UPDATE");
 
     public static string NormalizarCorreo(string correo) => correo.Trim().ToLowerInvariant();
 }

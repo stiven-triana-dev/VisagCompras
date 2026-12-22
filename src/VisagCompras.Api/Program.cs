@@ -12,6 +12,7 @@ using VisagCompras.Api.Datos;
 using VisagCompras.Api.Demostracion;
 using VisagCompras.Api.Documentacion;
 using VisagCompras.Api.Ordenes;
+using VisagCompras.Api.Seguridad;
 using VisagCompras.Api.Usuarios;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -74,31 +75,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 });
 builder.Services.AddAuthorization(opciones =>
     opciones.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
-builder.Services.AddRateLimiter(opciones =>
-{
-    opciones.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    opciones.AddPolicy(SesionController.LimiteDeIntentos, contexto => RateLimitPartition.GetFixedWindowLimiter(
-        contexto.Connection.RemoteIpAddress?.ToString() ?? "desconocida",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = SesionController.IntentosPorMinuto, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
-    opciones.AddPolicy(SesionController.LimiteDeCambioDeClave, contexto => RateLimitPartition.GetFixedWindowLimiter(
-        $"{contexto.User.IdUsuario()}:{contexto.User.FindFirst(UsuarioActual.SelloClaim)?.Value}",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = SesionController.IntentosPorMinuto, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
-    opciones.OnRejected = async (rechazo, _) =>
-    {
-        var espera = rechazo.Lease.TryGetMetadata(MetadataName.RetryAfter, out var tiempo) ? tiempo : TimeSpan.FromMinutes(1);
-        rechazo.HttpContext.Response.Headers.RetryAfter = Math.Ceiling(espera.TotalSeconds).ToString(CultureInfo.InvariantCulture);
-        await rechazo.HttpContext.RequestServices.GetRequiredService<IProblemDetailsService>().WriteAsync(new()
-        {
-            HttpContext = rechazo.HttpContext,
-            ProblemDetails =
-            {
-                Status = StatusCodes.Status429TooManyRequests,
-                Title = "Demasiados intentos.",
-                Detail = "Espera un minuto antes de volver a intentar.",
-            },
-        });
-    };
-});
+builder.Services.AddRateLimiter(Limites.Configurar);
+builder.Services.AddExceptionHandler<TextoInvalido>();
 builder.Services.Configure<ForwardedHeadersOptions>(opciones =>
 {
     opciones.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;

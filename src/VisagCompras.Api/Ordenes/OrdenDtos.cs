@@ -5,7 +5,7 @@ namespace VisagCompras.Api.Ordenes;
 
 public record LineaEntrada(
     [Required(ErrorMessage = "El código del producto es obligatorio.")]
-    [RegularExpression(@"^p\d{3,}$", ErrorMessage = "El código del producto se escribe como p010.")]
+    [RegularExpression(@"^p[0-9]{3,}$", ErrorMessage = "El código del producto se escribe como p010.")]
     string ProductoId,
     int? TallaId,
     [Range(1, 10_000, ErrorMessage = "La cantidad debe estar entre 1 y 10.000.")]
@@ -20,7 +20,14 @@ public record OrdenEntrada(
     string? Notas,
     [Required(ErrorMessage = "Envía la lista de productos, aunque esté vacía.")]
     [MaxLength(100, ErrorMessage = "Una orden puede tener máximo 100 líneas.")]
-    List<LineaEntrada> Lineas);
+    List<LineaEntrada> Lineas) : IValidatableObject
+{
+    public IEnumerable<ValidationResult> Validate(ValidationContext contexto)
+    {
+        if (Lineas.Any(l => l is null))
+            yield return new ValidationResult("Hay una línea vacía.", [nameof(Lineas)]);
+    }
+}
 
 public record LineaRecibida(
     [Range(1, int.MaxValue, ErrorMessage = "Indica el id de la línea.")]
@@ -32,7 +39,14 @@ public record RecepcionEntrada(
     [Required(ErrorMessage = "Envía las líneas que llegaron.")]
     [MinLength(1, ErrorMessage = "Envía al menos una línea.")]
     [MaxLength(100, ErrorMessage = "Una entrega puede tener máximo 100 líneas.")]
-    List<LineaRecibida> Lineas);
+    List<LineaRecibida> Lineas) : IValidatableObject
+{
+    public IEnumerable<ValidationResult> Validate(ValidationContext contexto)
+    {
+        if (Lineas.Any(l => l is null))
+            yield return new ValidationResult("Hay una línea vacía.", [nameof(Lineas)]);
+    }
+}
 
 public record LineaRespuesta(int Id, string ProductoId, string ProductoNombre, int? TallaId, string TallaNombre, int Cantidad, int Recibidas, int Pendientes, long CostoUnitario, long Subtotal);
 

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using VisagCompras.Api.Datos;
+using VisagCompras.Api.Demostracion;
 using VisagCompras.Api.Usuarios;
 
 namespace VisagCompras.Api.Proveedores;
@@ -11,7 +12,7 @@ namespace VisagCompras.Api.Proveedores;
 [Route("api/proveedores")]
 [Produces("application/json")]
 [Tags("Proveedores")]
-public class ProveedoresController(ComprasContexto db, TimeProvider reloj) : ControllerBase
+public class ProveedoresController(ComprasContexto db, ModoDemo demo, TimeProvider reloj) : ControllerBase
 {
     [HttpGet]
     [EndpointSummary("Listar y buscar proveedores")]
@@ -50,6 +51,8 @@ public class ProveedoresController(ComprasContexto db, TimeProvider reloj) : Con
     {
         if (!Nit.TryNormalizar(entrada.Nit, out var nit)) return NitInvalido();
         if (await db.Proveedores.AnyAsync(p => p.Nit == nit)) return NitRepetido(nit);
+
+        if (await demo.RevisarCupoAsync(this, db.Proveedores, ModoDemo.MaximoProveedores) is { } llena) return llena;
 
         var ahora = reloj.GetUtcNow().UtcDateTime;
         var proveedor = new Proveedor

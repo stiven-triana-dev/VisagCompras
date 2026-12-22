@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using VisagCompras.Api.Datos;
+using VisagCompras.Api.Seguridad;
 using VisagCompras.Api.Usuarios;
 
 namespace VisagCompras.Pruebas;
@@ -53,6 +54,7 @@ public class FabricaApi : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("ConnectionStrings:Compras", CadenaDePrueba);
         builder.UseSetting("MIGRAR_AL_INICIAR", "false");
         builder.UseSetting("JWT_CLAVE", ClaveJwt);
+        builder.UseSetting(Limites.EscriturasPorMinuto, "100000");
         builder.ConfigureTestServices(servicios => servicios.AddSingleton<IStartupFilter, IpDePrueba>());
     }
 

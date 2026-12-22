@@ -69,11 +69,12 @@ public class SesionController(ComprasContexto db, EmisorDeTokens emisor, IPasswo
             return SesionInvalida("La sesión ya se cerró.");
         if (anterior.VenceEn <= ahora)
             return SesionInvalida("El token de renovación venció.");
+        await using var transaccion = await db.Database.BeginTransactionAsync();
+        await Usuario.BloquearAsync(db, anterior.UsuarioId);
         var usuario = await db.Usuarios.FirstOrDefaultAsync(u => u.Id == anterior.UsuarioId && u.Activo);
         if (usuario is null)
             return SesionInvalida("El usuario ya no está activo.");
 
-        await using var transaccion = await db.Database.BeginTransactionAsync();
         var marcadas = await db.Sesiones
             .Where(s => s.Id == anterior.Id && s.UsadaEn == null && s.CerradaEn == null)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.UsadaEn, ahora));
@@ -120,6 +121,8 @@ public class SesionController(ComprasContexto db, EmisorDeTokens emisor, IPasswo
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<SesionRespuesta>> CambiarClave(CambioDeClave entrada)
     {
+        await using var transaccion = await db.Database.BeginTransactionAsync();
+        await Usuario.BloquearAsync(db, User.IdUsuario());
         var usuario = await db.Usuarios.FirstAsync(u => u.Id == User.IdUsuario());
         if (demo.Activo && demo.Protegidas.Contains(usuario.Correo))
             return Problem(statusCode: StatusCodes.Status409Conflict, title: "Cuenta protegida", detail: "En la demostración no se puede cambiar la clave de las cuentas de prueba ni la del dueño.");
@@ -130,7 +133,6 @@ public class SesionController(ComprasContexto db, EmisorDeTokens emisor, IPasswo
         }
 
         var ahora = reloj.GetUtcNow().UtcDateTime;
-        await using var transaccion = await db.Database.BeginTransactionAsync();
         usuario.ClaveHash = claves.HashPassword(usuario, entrada.ClaveNueva);
         usuario.Sello = Guid.NewGuid();
         usuario.ActualizadoEn = ahora;

@@ -92,7 +92,9 @@ public class UsuariosApiPruebas(FabricaApi fabrica) : IAsyncLifetime
         var reactivado = await admin.PostAsync($"/api/usuarios/{FabricaApi.Comprador.Id}/reactivar", null);
 
         Assert.True((await reactivado.Content.ReadFromJsonAsync<UsuarioRespuesta>())!.Activo);
-        Assert.Equal(HttpStatusCode.OK, (await fabrica.ClienteComprador().GetAsync("/api/ordenes")).StatusCode);
+        var entrada = await fabrica.ClienteSinSesion("10.3.0.1").PostAsJsonAsync("/api/sesion", new InicioSesion(FabricaApi.Comprador.Correo, FabricaApi.ClaveComprador));
+        var sesion = (await entrada.Content.ReadFromJsonAsync<SesionRespuesta>())!;
+        Assert.Equal(HttpStatusCode.OK, (await fabrica.ClienteConToken(sesion.Token).GetAsync("/api/ordenes")).StatusCode);
     }
 
     [Fact]

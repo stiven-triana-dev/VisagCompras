@@ -48,6 +48,8 @@ public class OrdenesController(ComprasContexto db, CatalogoVisagShop catalogo, I
         var (lineas, errores) = await catalogo.ArmarLineasAsync(entrada.Lineas);
         if (errores.Count > 0) return LineasInvalidas(errores);
 
+        if (await demo.RevisarCupoAsync(this, db.Ordenes, ModoDemo.MaximoOrdenes) is { } llena) return llena;
+
         var orden = Orden.Nueva(entrada.ProveedorId, Limpio(entrada.Notas), lineas, User.CorreoUsuario(), Ahora());
         db.Ordenes.Add(orden);
         await db.SaveChangesAsync();

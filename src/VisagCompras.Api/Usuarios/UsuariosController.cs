@@ -46,6 +46,8 @@ public class UsuariosController(ComprasContexto db, IPasswordHasher<Usuario> cla
         if (await db.Usuarios.AnyAsync(u => u.Correo == correo))
             return CorreoRepetido(correo);
 
+        if (await demo.RevisarCupoAsync(this, db.Usuarios, ModoDemo.MaximoUsuarios) is { } llena) return llena;
+
         var ahora = reloj.GetUtcNow().UtcDateTime;
         var usuario = new Usuario
         {
@@ -91,16 +93,20 @@ public class UsuariosController(ComprasContexto db, IPasswordHasher<Usuario> cla
 
     private async Task<ActionResult<UsuarioRespuesta>> CambiarActivoAsync(int id, bool activo)
     {
+        await using var transaccion = await db.Database.BeginTransactionAsync();
+        await Usuario.BloquearAsync(db, id);
         var usuario = await db.Usuarios.FirstOrDefaultAsync(u => u.Id == id);
         if (usuario is null) return NoEncontrado(id);
         var ahora = reloj.GetUtcNow().UtcDateTime;
         usuario.Activo = activo;
+        if (!activo) usuario.Sello = Guid.NewGuid();
         usuario.ActualizadoEn = ahora;
         await db.SaveChangesAsync();
         if (!activo)
             await db.Sesiones
                 .Where(s => s.UsuarioId == id && s.CerradaEn == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.CerradaEn, ahora));
+        await transaccion.CommitAsync();
         return UsuarioRespuesta.Desde(usuario);
     }
 

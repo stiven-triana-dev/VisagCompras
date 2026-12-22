@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using VisagCompras.Api.Usuarios;
 
 namespace VisagCompras.Api.Demostracion;
@@ -12,6 +14,10 @@ public class ModoDemo
     public static readonly CuentaDemo Comprador = new("Comprador de prueba", "comprador@demo.test", Roles.Comprador);
     public static readonly CuentaDemo[] Cuentas = [Administrador, Comprador];
 
+    public const int MaximoOrdenes = 300;
+    public const int MaximoProveedores = 100;
+    public const int MaximoUsuarios = 50;
+
     public bool Activo { get; }
     public string[] Protegidas { get; }
 
@@ -22,6 +28,11 @@ public class ModoDemo
             ? [.. Cuentas.Select(c => c.Correo)]
             : [.. Cuentas.Select(c => c.Correo), Usuario.NormalizarCorreo(correoDelDueño)];
     }
+
+    public async Task<ActionResult?> RevisarCupoAsync<T>(ControllerBase controlador, IQueryable<T> filas, int maximo) =>
+        Activo && await filas.CountAsync() >= maximo
+            ? controlador.Problem(statusCode: StatusCodes.Status409Conflict, title: "La demostración está llena", detail: $"Aquí caben {maximo} registros de este tipo. Los datos vuelven a empezar cada vez que la API arranca.")
+            : null;
 
     public static ModoDemo Desde(IConfiguration configuracion) =>
         new(configuracion.GetValue<bool>("DEMO_ACTIVO"), configuracion["ADMIN_CORREO"]);
