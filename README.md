@@ -28,7 +28,8 @@ En el inicio de sesión cuidé varias cosas:
 
 - Las claves se guardan cifradas, nunca en texto plano.
 - Si el correo no existe o la clave está mal, la respuesta es la misma, para no revelar qué correos están registrados.
-- Desde una misma conexión se permiten **5 intentos por minuto** (cuentan los buenos y los malos). El sexto recibe `429` con `Retry-After`.
+- Desde una misma conexión se permiten **5 intentos por minuto** (cuentan los buenos y los malos) y **30 por hora**. El siguiente recibe `429` con `Retry-After`. En IPv6 cuenta toda la red de la persona, no cada dirección.
+- Crear, cambiar y borrar tiene un tope de **60 peticiones por minuto** desde una misma conexión. Consultar no tiene tope.
 - Si desactivo a un usuario, ya no puede entrar, su token deja de servir en ese momento aunque no haya vencido y sus sesiones se cierran.
 - Cada token de renovación sirve **una sola vez**: al usarlo llega un par nuevo. Si alguien presenta uno que ya se usó, se cierra toda esa sesión, porque significa que alguien lo copió. En la base solo guardo su huella SHA-256, nunca el token.
 - Cada quien puede **cambiar su clave** en `PUT /api/sesion/clave`, escribiendo antes la actual (5 intentos por minuto). Al cambiarla se cierran todas sus sesiones, también los tokens de acceso que ya tenía, y la respuesta trae una sesión nueva para seguir trabajando.
@@ -121,7 +122,7 @@ flowchart LR
         CO
         VS
     end
-    GH["GitHub Actions<br/>146 pruebas, cobertura y Docker"] -.-> R["Render<br/>contenedor Docker"]
+    GH["GitHub Actions<br/>183 pruebas, cobertura y Docker"] -.-> R["Render<br/>contenedor Docker"]
     R -.-> A
 ```
 
@@ -169,6 +170,7 @@ Ninguna clave está escrita en el código; todo se configura con variables de en
 - `DEMO_ACTIVO`: convertir la API en la demostración de arriba. Ojo: al arrancar borra los proveedores y las órdenes.
 - `DETRAS_DE_PROXY`: ponerla en `true` cuando la API está detrás del proxy de Render, para que el límite de intentos use la IP real de cada persona y no la del proxy.
 - `ENCABEZADO_IP_CLIENTE`: de qué cabecera sale esa IP real. En Render es `CF-Connecting-IP`, porque delante está Cloudflare; si no se pone, se usa `X-Forwarded-For`.
+- `INTENTOS_POR_HORA` y `ESCRITURAS_POR_MINUTO`: opcionales, para cambiar los topes de 30 y 60.
 
 ### Con Docker
 
@@ -193,7 +195,7 @@ psql -d mi_base -v clave='...' -v base=mi_base -f scripts/permisos.sql
 
 ## Pruebas
 
-Tiene **146 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto es lo que revisan:
+Tiene **183 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto es lo que revisan:
 
 - El dígito de verificación del NIT, con NIT reales (DIAN, Bancolombia) y con NIT mal escritos.
 - Que la URL de Neon se convierta bien en la cadena de conexión de Npgsql.
@@ -215,11 +217,12 @@ Tiene **146 pruebas** con xUnit, y GitHub Actions las corre en cada push. Esto e
 - El cambio de clave: cierra todas las sesiones (las de otro dispositivo también) y entrega una nueva, la clave vieja ya no entra, la clave actual mala da `400` sin cambiar nada, la nueva corta o igual a la actual da `400`, sin sesión da `401` y el sexto intento en un minuto da `429`. En la demostración, las cuentas de prueba no pueden cambiar su clave y un visitante sí.
 - Que en producción la API no arranque sin clave para los tokens ni con una corta.
 - La demostración: las cuentas de prueba y los datos de ejemplo con el catálogo, que al arrancar se borre lo de los visitantes y quede mi cuenta (y que se cree aunque la configure después), que recibir no toque el inventario y lo avise (y que fuera de la demostración sí lo toque), las cuentas protegidas, los tres niveles de acceso y que la documentación diga con qué cuentas entrar.
+- Los ataques (`SeguridadApiPruebas`): tokens sin firma, con el rol cambiado o de otra API, saltarse los límites, tokens de antes de desactivar una cuenta, renovar justo cuando se cierran las sesiones, textos y órdenes mal escritos, datos de más y llenar la base de la demostración.
 - La documentación: marca los campos obligatorios y sus límites, las rutas salen en orden, los ejemplos de proveedor y de orden se pueden enviar tal cual, y cada ruta protegida documenta el `401` (y el `403` si es solo del administrador).
 
 Para saber si las pruebas de seguridad de verdad sirven, quité a propósito la regla que exige sesión y el permiso de «recibir»: fallaron justo las tres pruebas que tenían que fallar. Con las entregas parciales hice lo mismo: quité la regla que impide recibir más de lo que falta y fallaron las dos pruebas que la cuidan. Y con las sesiones: quité la comparación del sello y el cierre de la sesión al reusar un token, y fallaron justo las dos pruebas que cuidan esas reglas.
 
-**Cobertura (medida con coverlet en GitHub Actions el 12 de diciembre de 2026): 99,5 % de las líneas (570 de 573) y 92,8 % de las ramas** de la API, sin contar las migraciones que genera Entity Framework. Es alta porque casi todas las pruebas llaman la API de verdad por HTTP. Si baja de 98 % en líneas o de 90 % en ramas, el CI falla.
+**Cobertura (medida con coverlet el 21 de diciembre de 2026): 99,5 % de las líneas y 93,4 % de las ramas** de la API, sin contar las migraciones que genera Entity Framework. Es alta porque casi todas las pruebas llaman la API de verdad por HTTP. Si baja de 98 % en líneas o de 90 % en ramas, el CI falla.
 
 Las tablas de VisagStock las creo en las pruebas con **una copia exacta de su migración real** (`Esquemas/visagstock_001_inventario.sql`), no con tablas inventadas, para que si allá cambia una columna, se note acá.
 
@@ -246,6 +249,8 @@ Las tablas de VisagStock las creo en las pruebas con **una copia exacta de su mi
 **Dar solo los permisos necesarios.** El usuario de la base no puede tocar lo que no le corresponde, y lo comprobé intentándolo.
 
 **Cerrar todo y abrir solo lo público.** Con la política por defecto de ASP.NET Core, una ruta nueva nace protegida, y una prueba recorre el documento OpenAPI para que eso no dependa de mi memoria.
+
+**Atacar mi propia API antes de que lo haga otra persona.** Escribí 30 pruebas pensando como atacante y las corrí antes de corregir nada: 13 encontraron algo. Las otras 17 se quedaron para avisar si una protección se daña.
 
 **No darle pistas a quien prueba claves.** El mismo mensaje para correo inexistente y clave mala, el mismo trabajo de cifrado en los dos casos y un límite de intentos por conexión.
 
@@ -314,3 +319,15 @@ Las tablas de VisagStock las creo en las pruebas con **una copia exacta de su mi
 **Si el límite de cambio de clave contaba por conexión, las pruebas se iban a bloquear entre ellas.** Las pruebas que usan un token no mandan IP, así que todas habrían caído en la misma conexión «desconocida» y el sexto intento de cualquiera habría dado `429`. Además, quien adivina una clave con un token robado ataca una cuenta, no una conexión. Por eso ese límite cuenta por cuenta (su id y su sello), y cada prueba usa un usuario recién creado.
 
 **Dos pruebas viejas fallaron al agregar las rutas nuevas.** Una revisa que solo el estado y el inicio de sesión estén abiertos, y la otra el orden de las rutas en `/docs`. No era un error: renovar y cerrar sesión son públicas a propósito, porque se usan justo cuando el token de acceso ya venció. Actualicé las dos listas.
+
+**Con IPv6, el límite de intentos se podía saltar.** Un proveedor de internet le da a cada casa miles de millones de direcciones IPv6, y yo contaba cada una por separado: bastaba cambiar de dirección para tener 5 intentos nuevos. Ahora cuento la red (los primeros 64 bits). También agregué el tope por hora, porque 5 por minuto suman unos 7.200 intentos al día.
+
+**Al reactivar una cuenta volvían a servir sus tokens viejos.** Desactivarla cerraba las sesiones, pero no cambiaba el sello, así que un token de acceso de antes revivía hasta vencer. Ahora desactivar también cambia el sello. Una de mis pruebas daba por bueno el error: usaba el token viejo para comprobar que la persona «volvía a entrar».
+
+**Una renovación en el momento justo sobrevivía al cambio de clave.** Si alguien renovaba su sesión en el mismo instante en que se cerraban todas, la sesión nueva se guardaba después del cierre y quedaba viva 7 días. Renovar, cambiar la clave y desactivar ahora bloquean la fila del usuario (`FOR UPDATE`) y pasan de una en una.
+
+**Un NIT se podía repetir escrito con números árabes.** En .NET, `\d` acepta los dígitos de todos los alfabetos, no solo del 0 al 9. Lo cambié por `[0-9]` en el NIT y en el código del producto.
+
+**Un carácter nulo o una línea vacía daban error 500.** PostgreSQL no guarda el carácter nulo, y yo no esperaba un `null` dentro de la lista de productos. Las dos cosas responden `400` con una explicación.
+
+**Cualquiera podía llenar la base desde la demostración.** Comparte base de datos con la tienda, que está en un plan gratis con espacio limitado. Ahora caben 300 órdenes, 100 proveedores y 50 usuarios hasta que la demostración se reinicia, además del tope por minuto.
